@@ -579,19 +579,28 @@ static void prueba_tope_avance_auto(void)
     reiniciar_mundo(0);
     caso("tope avance AUTO por defecto es 0 (usa 207/210)", carro_tope_avance_auto() == 0);
     caso("TOPE_AUTO? por defecto contesta TOPE_AUTO:0", es_respuesta("TOPE_AUTO?", "TOPE_AUTO:0"));
+    caso("TOPE_AUTO:170 contesta ACK_TOPE_AUTO:170", es_respuesta("TOPE_AUTO:170", "ACK_TOPE_AUTO:170"));
     caso("TOPE_AUTO:160 contesta ACK_TOPE_AUTO:160", es_respuesta("TOPE_AUTO:160", "ACK_TOPE_AUTO:160"));
     caso("TOPE_AUTO:0 y TOPE_AUTO:OFF contestan ACK_TOPE_AUTO:0", es_respuesta("TOPE_AUTO:0", "ACK_TOPE_AUTO:0") && es_respuesta("TOPE_AUTO:OFF", "ACK_TOPE_AUTO:0"));
     caso("TOPE_AUTO fuera de rango o mal escrito contesta NAK_TOPE_AUTO",
-         es_respuesta("TOPE_AUTO:79", "NAK_TOPE_AUTO") && es_respuesta("TOPE_AUTO:211", "NAK_TOPE_AUTO") &&
-         es_respuesta("TOPE_AUTO:0160", "NAK_TOPE_AUTO") && es_respuesta("TOPE_AUTO:abc", "NAK_TOPE_AUTO") &&
-         es_respuesta("TOPE_AUTO:", "NAK_TOPE_AUTO"));
+         es_respuesta("TOPE_AUTO:79", "NAK_TOPE_AUTO") && es_respuesta("TOPE_AUTO:171", "NAK_TOPE_AUTO") &&
+         es_respuesta("TOPE_AUTO:211", "NAK_TOPE_AUTO") && es_respuesta("TOPE_AUTO:0160", "NAK_TOPE_AUTO") &&
+         es_respuesta("TOPE_AUTO:abc", "NAK_TOPE_AUTO") && es_respuesta("TOPE_AUTO:", "NAK_TOPE_AUTO"));
 
     /* Aplica SOLO a FORWARD en PERFIL_AUTO despues de ARRANQUE_PLENO_MS. */
+    carro_recibir_comando("TOPE_AUTO:170");
+    caso("TOPE_AUTO:170 queda activo y TOPE_AUTO? lo informa", carro_tope_avance_auto() == 170 && es_respuesta("TOPE_AUTO?", "TOPE_AUTO:170"));
+    carro_recibir_comando("FORWARD");
+    caso("FORWARD con TOPE_AUTO:170 arranca a 255", pines_son(0, 255, 255, 0));
+    reloj_ms = PERFIL_AUTO_ARRANQUE_PLENO_MS;
+    vuelta_loop();
+    caso("... y en crucero baja a 168/170 (986*170/1000=168)", pines_son(0, 168, 170, 0));
+    carro_recibir_comando("STOP");
     carro_recibir_comando("TOPE_AUTO:160");
     caso("TOPE_AUTO:160 queda activo y TOPE_AUTO? lo informa", carro_tope_avance_auto() == 160 && es_respuesta("TOPE_AUTO?", "TOPE_AUTO:160"));
     carro_recibir_comando("FORWARD");
     caso("FORWARD con TOPE_AUTO:160 arranca a 255", pines_son(0, 255, 255, 0));
-    reloj_ms = PERFIL_AUTO_ARRANQUE_PLENO_MS;
+    reloj_ms += PERFIL_AUTO_ARRANQUE_PLENO_MS;
     vuelta_loop();
     caso("... y en crucero baja a 158/160 (986*160/1000=158)", pines_son(0, 158, 160, 0));
 
@@ -620,6 +629,7 @@ static void prueba_tope_avance_auto(void)
     {
         int antes = escrituras_pwm;
         carro_recibir_comando("TOPE_AUTO:79");
+        carro_recibir_comando("TOPE_AUTO:171");
         carro_recibir_comando("TOPE_AUTO:211");
         carro_recibir_comando("TOPE_AUTO:abc");
         caso("TOPE_AUTO invalido no toca motores ni cambia el tope", escrituras_pwm == antes && carro_tope_avance_auto() == 160 && pines_son(0, 144, 160, 0));

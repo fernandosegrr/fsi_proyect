@@ -126,8 +126,9 @@
 #define PERFIL_AUTO_BALANCE_DEFECTO    986   /* 210 * 252 / 255 (mismo cociente izquierdo/derecho que el validado a 255) */
 #define PERFIL_AUTO_VELOCIDAD_IZQ      ((PERFIL_AUTO_VELOCIDAD_DER * PERFIL_AUTO_BALANCE_DEFECTO + 500) / 1000)   /* 207 */
 #define PERFIL_AUTO_ARRANQUE_PLENO_MS  250u
+#define PERFIL_AUTO_AVANCE_TOPE_PWM    170   /* 37.04 cm/s medidos en piso liso y >= +20% sobre 140 PWM en piso dificil */
 #define TOPE_AUTO_MIN_PWM              80
-#define TOPE_AUTO_MAX_PWM              PERFIL_AUTO_VELOCIDAD_DER
+#define TOPE_AUTO_MAX_PWM              PERFIL_AUTO_AVANCE_TOPE_PWM
 
 /* ARRANQUE ESCALONADO (opcional, apagado por defecto = 0): si es mayor que 0, al arrancar avanzando o retrocediendo primero entra el motor IZQUIERDO y el DERECHO entra esta cantidad de
  * ms después, para repartir el pico de corriente del arranque (los dos motores a plena potencia a la vez piden mucha corriente de golpe). Un valor típico sería 30 a 60 ms. Los pivotes no
@@ -247,7 +248,7 @@
 /* SENSOR LÁSER VL53L0X: una lectura cada TOF_PERIODO_MS sin bloquear loop(). 8190, 65535, valores sobre TOF_LIBRE_MM o "sin eco" significan LIBRE (no hay nada a la vista).
  * Parada de emergencia (solo perfil AUTO, solo avanzando): TOF_PARO_LECTURAS lecturas válidas seguidas menores de TOF_PARO_MM frenan con __STOP_AUTO y avisan TOF_PARO:<mm>.
  * Tres errores seguidos, o más de TOF_SIN_DATOS_MS sin ninguna lectura, marcan el sensor como caído. */
-#define TOF_PERIODO_MS           45       /* tiempo de medida del sensor (mas largo para mejorar SNR bajo luz ambiental) */
+#define TOF_PERIODO_MS           33       /* tiempo de medida original del VL53L0X (evita aumentar eco de piso y reduce latencia de frenado) */
 #define TOF_SONDEO_MS            4        /* mientras espera la medida, pregunta si está lista cada tantos ms (no en cada vuelta, para no llenar el bus) */
 /* Autónomo v3 (SEG=3): TOF_PARO_MM 150 y TOF_BLOQUEO_MM 180 (antes 120 y 150). El pulso de arranque a plena potencia (250 ms, ~9.5 cm) y la distancia del sensor al frente del carro (e,
  * NO MEDIDA) hacen que 120 mm pueda no alcanzar si e es de 2 cm o más (docs/investigacion_autonomo/10_seguridad_funcional.md, modelo propio). Más conservador, nunca menos;
@@ -261,6 +262,18 @@
  * cortara. El margen sobre TOF_PARO_MM (histéresis) evita que el carro quede arrancando y frenando en el borde. Retroceder y girar no se bloquean. */
 #ifndef TOF_BLOQUEO_MM
 #define TOF_BLOQUEO_MM           180
+#endif
+
+/* Compensacion de frenado del perfil autonomo con TOPE_AUTO activo (170 PWM -> ~37.0 cm/s):
+ * con 150 mm sobraban ~3.0 cm en la punta del laser; 240/270 mm apuntan a >= 10 cm libres. */
+#ifndef TOF_PARO_AUTO_VEL_MM
+#define TOF_PARO_AUTO_VEL_MM     240
+#endif
+#ifndef TOF_BLOQUEO_AUTO_VEL_MM
+#define TOF_BLOQUEO_AUTO_VEL_MM  270
+#endif
+#if TOF_PARO_AUTO_VEL_MM < TOF_PARO_MM || TOF_BLOQUEO_AUTO_VEL_MM < TOF_BLOQUEO_MM || TOF_BLOQUEO_AUTO_VEL_MM <= TOF_PARO_AUTO_VEL_MM
+#error "Umbrales de compensacion ToF invalidos: nunca pueden quedar por debajo de TOF_PARO_MM/TOF_BLOQUEO_MM."
 #endif
 #if TOF_BLOQUEO_MM <= TOF_PARO_MM
 #error "TOF_BLOQUEO_MM debe ser mayor que TOF_PARO_MM (la histeresis evita arrancar y frenar en el borde)"

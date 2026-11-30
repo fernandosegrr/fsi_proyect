@@ -223,11 +223,8 @@ extern "C" int hw_tof_iniciar(void)
   if (!laser.init()) {
     return 0;
   }
-  laser.setSignalRateLimit(0.15f);
-  laser.setVcselPulsePeriod(VL53L0X::VcselPeriodPreRange, 16);
-  laser.setVcselPulsePeriod(VL53L0X::VcselPeriodFinalRange, 12);
   laser.setMeasurementTimingBudget((uint32_t)TOF_PERIODO_MS * 1000u);
-  laser.startContinuous(0);   /* una medida detrás de otra */
+  laser.startContinuous(0);   /* una medida detrás de otra con defaults Pololu (0.25 MCPS) para evitar ecos oblicuos de piso */
   return 1;
 }
 

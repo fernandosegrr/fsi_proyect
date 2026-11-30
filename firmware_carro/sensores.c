@@ -220,6 +220,15 @@ static void revisar_paro_tof(void)
     sensores_enviar(SENSORES_DESTINO_WS | SENSORES_DESTINO_SERIE, texto);
 }
 
+static void sincronizar_umbrales_tof(void)
+{
+    if (carro_perfil() == PERFIL_AUTO && carro_tope_avance_auto() > 0) {
+        tof_poner_umbrales_auto(TOF_PARO_AUTO_VEL_MM, TOF_BLOQUEO_AUTO_VEL_MM);
+    } else {
+        tof_poner_umbrales_auto(TOF_PARO_MM, TOF_BLOQUEO_MM);
+    }
+}
+
 int sensores_frente_bloqueado(void)
 {
     int mm;
@@ -228,6 +237,7 @@ int sensores_frente_bloqueado(void)
     if (!tof_uso || carro_perfil() != PERFIL_AUTO) {
         return 0;
     }
+    sincronizar_umbrales_tof();
     mm = tof_bloqueo_confirmado();
     if (mm <= 0) {
         return 0;
@@ -306,6 +316,7 @@ void sensores_actualizar(void)
         imu_reintento_programado = 0;
     }
     imu_actualizar(hw_micros(), carro_quieto_ms());
+    sincronizar_umbrales_tof();
     tof_actualizar(ahora_ms, carro_quieto_ms() >= TOF_REINTENTO_QUIETO_MS && !giro_ocupado());   /* el reintento del láser solo se hace con el carro detenido */
     giro_actualizar(ahora_ms);
     revisar_eventos();

@@ -1171,7 +1171,7 @@ static void prueba_laser_lecturas(void)
         uint32_t antes = tof_lecturas();
 
         avanzar_ms(1000);
-        caso("1 s de lecturas con periodo 45 ms: entre 18 y 26", tof_lecturas() - antes >= 18 && tof_lecturas() - antes <= 26);
+        caso("1 s de lecturas con periodo 33 ms: entre 25 y 35", tof_lecturas() - antes >= 25 && tof_lecturas() - antes <= 35);
     }
 
     /* Un pico suelto no cambia la distancia informada (mediana de 3). */
@@ -1954,27 +1954,46 @@ static void prueba_diagnostico_30nov_fw(void)
 
     /* 3. Limites de seguridad inviolables intactos. */
     caso("30-nov seguridad inviolable: TOF_PARO=150, TOF_BLOQUEO=180, perdidas=1, watchdog=1000 ms",
-         TOF_PARO_MM == 150 && TOF_BLOQUEO_MM == 180 && TOF_PERDIDAS_TOLERADAS == 1 && TIEMPO_WATCHDOG_MS == 1000u);
+         TOF_PARO_MM == 150 && TOF_BLOQUEO_MM == 180 && TOF_PERDIDAS_TOLERADAS == 1 && TIEMPO_WATCHDOG_MS == 1000u &&
+         TOF_PARO_AUTO_VEL_MM == 240 && TOF_BLOQUEO_AUTO_VEL_MM == 270 && TOPE_AUTO_MAX_PWM == 170);
+    tof_poner_umbrales_auto(100, 120);
+    caso("tof_poner_umbrales_auto nunca baja de TOF_PARO_MM/TOF_BLOQUEO_MM",
+         tof_umbral_paro_actual() == 150 && tof_umbral_bloqueo_actual() == 180);
 
-    /* 4. Con TOPE_AUTO activo: GIRAR conserva 255, TOF_PARO (150 mm) sigue frenando y NO borra TOPE_AUTO. */
+    /* 4. Con TOPE_AUTO:170 activo: GIRAR conserva 255, compensacion de frenado sube a 240/270 mm y NO borra TOPE_AUTO. */
     arrancar(10.0, 3);
     n_msg = 0;
-    orden("TOPE_AUTO:160");
+    orden("TOPE_AUTO:170");
     orden("FORWARD");
     avanzar_ms(300);
-    caso("TOPE_AUTO:160 en marcha aplica 158/160", pines_son(0, 158, 160, 0));
-    falso_tof_mm = 140;
+    caso("TOPE_AUTO:170 en marcha aplica 168/170 y activa umbrales ToF 240/270 mm",
+         pines_son(0, 168, 170, 0) && tof_umbral_paro_actual() == 240 && tof_umbral_bloqueo_actual() == 270);
+    falso_tof_mm = 220;
     avanzar_ms(120);
-    caso("TOF_PARO (150 mm) frena con TOPE_AUTO:160 activo y conserva el tope para el siguiente avance",
-         motores_parados() && ultimo_mensaje("TOF_PARO:140") != NULL && carro_tope_avance_auto() == 160);
+    caso("TOF_PARO compensado (240 mm) frena a 220 mm con TOPE_AUTO:170 activo y conserva el tope",
+         motores_parados() && ultimo_mensaje("TOF_PARO:220") != NULL && carro_tope_avance_auto() == 170);
+    n_msg = 0;
+    falso_tof_mm = 255;
+    avanzar_ms(100);
+    orden("FORWARD");
+    avanzar_ms(20);
+    caso("TOF_BLOQUEO compensado (270 mm) impide arrancar a 255 mm con TOPE_AUTO:170",
+         motores_parados() && ultimo_mensaje("TOF_PARO:255") != NULL);
     falso_tof_mm = 850;
     avanzar_ms(120);
     orden("GIRAR:90");
     avanzar_ms(20);
-    caso("GIRAR:90 conserva VELOCIDAD_GIRO=255 pese a TOPE_AUTO:160", pines_son(0, 0, 255, 0));
+    caso("GIRAR:90 conserva VELOCIDAD_GIRO=255 pese a TOPE_AUTO:170", pines_son(0, 0, 255, 0));
     orden("STOP");
     orden("TOPE_AUTO:0");
     avanzar_ms(50);
+    caso("TOPE_AUTO:0 restaura umbrales base 150/180 mm", tof_umbral_paro_actual() == 150 && tof_umbral_bloqueo_actual() == 180);
+    orden("TOPE_AUTO:170");
+    avanzar_ms(40);
+    orden("MODO_MANUAL");
+    avanzar_ms(40);
+    caso("MODO_MANUAL limpia TOPE_AUTO y restaura umbrales base 150/180 mm",
+         carro_tope_avance_auto() == 0 && tof_umbral_paro_actual() == 150 && tof_umbral_bloqueo_actual() == 180);
 }
 
 int main(void)

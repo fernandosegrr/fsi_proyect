@@ -24,6 +24,8 @@ static uint32_t ultima_lectura_ms = 0;
 static int      hay_lectura     = 0;
 static int      arranque_marcado = 0;   /* 1 cuando ya se anotó la hora desde la que se cuenta el tiempo sin datos */
 static int      valida          = 0;
+static int      umbral_paro_mm  = TOF_PARO_MM;
+static int      umbral_bloqueo_mm = TOF_BLOQUEO_MM;
 static int      cerca_seguidas  = 0;
 static int      ultimas[TOF_PARO_LECTURAS];   /* las últimas lecturas válidas cercanas (para informar la mayor) */
 static int      perdidas_seguidas = 0;        /* SEG=3: «sin eco» seguidos (no rompen la racha de cerca hasta pasar de TOF_PERDIDAS_TOLERADAS) */
@@ -101,6 +103,8 @@ int tof_iniciar(void)
     hay_lectura = 0;
     arranque_marcado = 0;
     valida = 0;
+    umbral_paro_mm = TOF_PARO_MM;
+    umbral_bloqueo_mm = TOF_BLOQUEO_MM;
     cerca_seguidas = 0;
     bloqueo_seguidas = 0;
     perdidas_seguidas = 0;
@@ -167,7 +171,7 @@ static void procesar(int crudo, uint32_t ahora_ms)
         es_valida = 1;
         perdidas_seguidas = 0;
         valor = crudo;
-        if (crudo < TOF_BLOQUEO_MM) {
+        if (crudo < umbral_bloqueo_mm) {
             ultimas_bloqueo[indice_bloqueo] = crudo;
             indice_bloqueo = (indice_bloqueo + 1) % TOF_PARO_LECTURAS;
             if (bloqueo_seguidas < 1000) {
@@ -176,7 +180,7 @@ static void procesar(int crudo, uint32_t ahora_ms)
         } else {
             bloqueo_seguidas = 0;
         }
-        if (crudo < TOF_PARO_MM) {
+        if (crudo < umbral_paro_mm) {
             ultimas[indice_cerca] = crudo;
             indice_cerca = (indice_cerca + 1) % TOF_PARO_LECTURAS;
             if (cerca_seguidas < 1000) {
@@ -329,4 +333,30 @@ int tof_tomar_eventos(void)
 uint32_t tof_lecturas(void)
 {
     return total_lecturas;
+}
+
+void tof_poner_umbrales_auto(int paro_mm, int bloqueo_mm)
+{
+    int nuevo_paro = (paro_mm < TOF_PARO_MM) ? TOF_PARO_MM : paro_mm;
+    int nuevo_bloqueo = (bloqueo_mm < TOF_BLOQUEO_MM) ? TOF_BLOQUEO_MM : bloqueo_mm;
+
+    if (nuevo_bloqueo < nuevo_paro + 30) {
+        nuevo_bloqueo = nuevo_paro + 30;
+    }
+    if (nuevo_paro != umbral_paro_mm || nuevo_bloqueo != umbral_bloqueo_mm) {
+        umbral_paro_mm = nuevo_paro;
+        umbral_bloqueo_mm = nuevo_bloqueo;
+        cerca_seguidas = 0;
+        bloqueo_seguidas = 0;
+    }
+}
+
+int tof_umbral_paro_actual(void)
+{
+    return umbral_paro_mm;
+}
+
+int tof_umbral_bloqueo_actual(void)
+{
+    return umbral_bloqueo_mm;
 }
