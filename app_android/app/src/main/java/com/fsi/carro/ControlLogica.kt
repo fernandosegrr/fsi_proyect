@@ -421,7 +421,7 @@ class ControlLogica(
         aviso?.invoke(exito)
     }
 
-    /** Fija un tope opcional (80..210, o 0 para quitarlo) solo para el avance recto del perfil AUTO. */
+    /** Fija un tope opcional (80..170, o 0 para quitarlo) solo para el avance recto del perfil AUTO. */
     fun enviarTopeAuto(pwm: Int, esperaMs: Long = 1000L, alTerminar: ((Boolean) -> Unit)? = null) {
         terminarTopeAuto(false)
         if (conexion != Conexion.CONECTADO) {

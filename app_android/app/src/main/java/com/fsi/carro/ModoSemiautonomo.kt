@@ -55,8 +55,8 @@ class ModoSemiautonomo(
         val NOMBRE_ZONA = arrayOf("IZQUIERDA", "CENTRO", "DERECHA")
     }
 
-    /** Si es > 0 (80..210), limita solo el avance recto de las rutas autónomas sin tocar Manual, giros ni retroceso. */
-    var topeAvanceAuto: Int = 0
+    /** Si es > 0 (80..170), limita solo el avance recto de las rutas autónomas sin tocar Manual, giros ni retroceso. */
+    var topeAvanceAuto: Int = 170
 
     private var modeloVigente = false          // autónomo v2: lo último que dijo la fusión sobre el detector de objetos
     private val manejador = Handler(Looper.getMainLooper())

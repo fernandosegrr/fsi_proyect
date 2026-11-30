@@ -441,22 +441,13 @@
                         android:orientation="horizontal">
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/sens_tope_210"
+                            android:id="@+id/sens_tope_170"
                             style="@style/Boton.Secundario"
                             android:layout_width="0dp"
                             android:layout_height="@dimen/toque_minimo"
                             android:layout_marginEnd="@dimen/e0"
                             android:layout_weight="1"
-                            android:text="210" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/sens_tope_190"
-                            style="@style/Boton.Secundario"
-                            android:layout_width="0dp"
-                            android:layout_height="@dimen/toque_minimo"
-                            android:layout_marginEnd="@dimen/e0"
-                            android:layout_weight="1"
-                            android:text="190" />
+                            android:text="170" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/sens_tope_160"
@@ -472,8 +463,17 @@
                             style="@style/Boton.Secundario"
                             android:layout_width="0dp"
                             android:layout_height="@dimen/toque_minimo"
+                            android:layout_marginEnd="@dimen/e0"
                             android:layout_weight="1"
                             android:text="140" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/sens_tope_120"
+                            style="@style/Boton.Secundario"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/toque_minimo"
+                            android:layout_weight="1"
+                            android:text="120" />
                     </LinearLayout>
 
                     <LinearLayout

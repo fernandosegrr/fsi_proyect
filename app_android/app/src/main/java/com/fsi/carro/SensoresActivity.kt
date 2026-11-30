@@ -81,7 +81,7 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
     private lateinit var textoAvanceResultado: TextView
     private lateinit var botonAvance: MaterialButton
     private lateinit var botonTof5s: MaterialButton
-    private var topePruebaPwm = 210
+    private var topePruebaPwm = 170
     private var probandoAvance = false
     private var avanceInicioMs = 0L
     private var avanceAngulo0X10 = 0
@@ -192,12 +192,12 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         textoAvanceResultado = findViewById(R.id.sens_avance_resultado)
         botonAvance = findViewById(R.id.sens_avance_empezar)
         botonTof5s = findViewById(R.id.sens_tof_5s)
-        findViewById<MaterialButton>(R.id.sens_tope_210).setOnClickListener { fijarTopePrueba(210) }
-        findViewById<MaterialButton>(R.id.sens_tope_190).setOnClickListener { fijarTopePrueba(190) }
+        findViewById<MaterialButton>(R.id.sens_tope_170).setOnClickListener { fijarTopePrueba(170) }
         findViewById<MaterialButton>(R.id.sens_tope_160).setOnClickListener { fijarTopePrueba(160) }
         findViewById<MaterialButton>(R.id.sens_tope_140).setOnClickListener { fijarTopePrueba(140) }
-        findViewById<MaterialButton>(R.id.sens_tope_menos).setOnClickListener { fijarTopePrueba((topePruebaPwm - 5).coerceIn(80, 210)) }
-        findViewById<MaterialButton>(R.id.sens_tope_mas).setOnClickListener { fijarTopePrueba((topePruebaPwm + 5).coerceIn(80, 210)) }
+        findViewById<MaterialButton>(R.id.sens_tope_120).setOnClickListener { fijarTopePrueba(120) }
+        findViewById<MaterialButton>(R.id.sens_tope_menos).setOnClickListener { fijarTopePrueba((topePruebaPwm - 5).coerceIn(80, 170)) }
+        findViewById<MaterialButton>(R.id.sens_tope_mas).setOnClickListener { fijarTopePrueba((topePruebaPwm + 5).coerceIn(80, 170)) }
         botonAvance.setOnClickListener { iniciarPruebaAvance() }
         botonTof5s.setOnClickListener { iniciarTof5s() }
         findViewById<MaterialButton>(R.id.sens_paro).setOnClickListener {
@@ -255,7 +255,7 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         intento.removeExtra("accion")
         when (accion) {
             "avance" -> {
-                val tope = intento.getIntExtra("tope", topePruebaPwm).coerceIn(80, 210)
+                val tope = intento.getIntExtra("tope", topePruebaPwm).coerceIn(80, 170)
                 val duracionMs = intento.getIntExtra("duracion_ms", 0)
                 val esperarLaser = intento.getBooleanExtra("esperar_laser", false)
                 val rumboForzado = when (intento.getStringExtra("rumbo")?.lowercase()) {
@@ -486,7 +486,7 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
     }
 
     private fun fijarTopePrueba(pwm: Int) {
-        topePruebaPwm = pwm.coerceIn(80, 210)
+        topePruebaPwm = pwm.coerceIn(80, 170)
         if (logica.conexion == ControlLogica.Conexion.CONECTADO) {
             logica.enviarTopeAuto(topePruebaPwm)
         }
