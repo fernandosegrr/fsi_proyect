@@ -195,6 +195,13 @@ class ControlLogica(
     private var alConfirmarEscala: ((Boolean) -> Unit)? = null
     private val tareaTiempoEscala = Runnable { terminarEscala(false) }
 
+    /** Tope opcional de potencia para avance recto en AUTO (0 = sin tope adicional, 80..210; null = sin confirmar aún). */
+    var topeAutoConfirmado: Int? = null
+        private set
+    private var topeAutoEsperado: Int? = null
+    private var alConfirmarTopeAuto: ((Boolean) -> Unit)? = null
+    private val tareaTiempoTopeAuto = Runnable { terminarTopeAuto(false) }
+
     /** Cuánto lleva la conexión sin abrirse desde el último intento, en ms (0 si está conectada o sin intentar). Sirve para decidir cuándo avisar al usuario. */
     val msSinConexion: Long get() = if (conexion == Conexion.CONECTADO || sinConexionDesdeMs == 0L) 0L else android.os.SystemClock.elapsedRealtime() - sinConexionDesdeMs
     private var sinConexionDesdeMs = 0L
@@ -414,6 +421,36 @@ class ControlLogica(
         aviso?.invoke(exito)
     }
 
+    /** Fija un tope opcional (80..210, o 0 para quitarlo) solo para el avance recto del perfil AUTO. */
+    fun enviarTopeAuto(pwm: Int, esperaMs: Long = 1000L, alTerminar: ((Boolean) -> Unit)? = null) {
+        terminarTopeAuto(false)
+        if (conexion != Conexion.CONECTADO) {
+            alTerminar?.invoke(false)
+            return
+        }
+        topeAutoEsperado = pwm
+        alConfirmarTopeAuto = alTerminar
+        manejador.postDelayed(tareaTiempoTopeAuto, esperaMs)
+        enviar("TOPE_AUTO:$pwm")
+    }
+
+    /** Quita cualquier tope de avance AUTO (vuelve a TOPE_AUTO:0). */
+    fun quitarTopeAuto() {
+        terminarTopeAuto(false)
+        topeAutoConfirmado = 0
+        if (conexion == Conexion.CONECTADO) {
+            enviar("TOPE_AUTO:0")
+        }
+    }
+
+    private fun terminarTopeAuto(exito: Boolean) {
+        manejador.removeCallbacks(tareaTiempoTopeAuto)
+        val aviso = alConfirmarTopeAuto
+        topeAutoEsperado = null
+        alConfirmarTopeAuto = null
+        aviso?.invoke(exito)
+    }
+
     /** Pide un giro por ángulo MEDIDO: positivo = izquierda, de 5 a 200 grados. El firmware lo hace solo (no hay heartbeat) y contesta GIRO_OK / GIRO_TIMEOUT / GIRO_ERROR. */
     fun girar(gradosIzquierdaPositivo: Int) {
         manejador.removeCallbacks(tareaHeartbeat)
@@ -500,6 +537,7 @@ class ControlLogica(
         }
         ultimoRumbo = ""
         escalaImuPpm = null
+        topeAutoConfirmado = null
         girandoPorAngulo = false
         pedirCapacidades()
         balanceConfirmado[0] = 0
@@ -572,12 +610,14 @@ class ControlLogica(
             ultimoSensMs = 0L
         }
         escalaImuPpm = null
+        topeAutoConfirmado = null
         esperandoPong = false
         latenciaMs = null
         perfilConfirmado = null
         terminarConfirmacion(false)
         terminarBalance(false)
         terminarEscala(false)
+        terminarTopeAuto(false)
         if (activo) {
             Log.i(EnlaceOkHttp.ETIQUETA, "conexión perdida: se reintenta en ${REINTENTO_MS / 1000} s")
             cambiarEstado(Conexion.RECONECTANDO)
@@ -687,6 +727,21 @@ class ControlLogica(
                 texto == "NAK_IMU_ESCALA" -> {
                     Log.w("SENS_DIAG", "el carro rechazó la escala del giroscopio (NAK_IMU_ESCALA: ¿en marcha o fuera de rango?)")
                     terminarEscala(false)
+                }
+                texto.startsWith("ACK_TOPE_AUTO:") || texto.startsWith("TOPE_AUTO:") -> {
+                    val pwm = texto.substringAfter(':').toIntOrNull()
+                    if (pwm != null) {
+                        topeAutoConfirmado = pwm
+                        Log.i("SENS_DIAG", "firmware: $texto (tope avance AUTO=$pwm)")
+                        if (texto.startsWith("ACK_") && topeAutoEsperado == pwm) {
+                            terminarTopeAuto(true)
+                        }
+                        alCambiar()
+                    }
+                }
+                texto == "NAK_TOPE_AUTO" -> {
+                    Log.w("SENS_DIAG", "el carro rechazó el tope de avance AUTO (NAK_TOPE_AUTO)")
+                    terminarTopeAuto(false)
                 }
                 texto.startsWith("RUMBO:") -> {
                     val p = texto.substring(6).split(",")

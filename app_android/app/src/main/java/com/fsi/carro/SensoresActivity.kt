@@ -75,6 +75,23 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
     private var escalaEnviando = false    // esperando que el carro confirme IMU_ESCALA
     private var escalaMensaje = ""
 
+    // Prueba rápida de potencia, avance y frenado en AUTO
+    private lateinit var textoAvanceEstado: TextView
+    private lateinit var textoAvanceResultado: TextView
+    private lateinit var botonAvance: MaterialButton
+    private lateinit var botonTof5s: MaterialButton
+    private var topePruebaPwm = 210
+    private var probandoAvance = false
+    private var avanceInicioMs = 0L
+    private var avanceAngulo0X10 = 0
+    private var avanceMinTofMm = Int.MAX_VALUE
+    private var avanceTofParoMm = 0
+    private var midiendoTof5s = false
+    private var tof5sTotal = 0
+    private var tof5sValidas = 0
+    private val tof5sDists = ArrayList<Int>()
+    private val tareaFinTof5s = Runnable { finalizarTof5s() }
+
     private val alCambiar: () -> Unit = { mostrar() }
 
     /** El aviso «el carro no contestó»: se cancela en cuanto llega la respuesta, al empezar otra prueba y al parar (si no, el aviso de una prueba vieja marcaba como fallida la siguiente). */
@@ -167,6 +184,18 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         botonEscalaQuitar.setOnClickListener { guardarEscala(0) }
         botonIzq.setOnClickListener { probarGiro(90) }
         botonDer.setOnClickListener { probarGiro(-90) }
+        textoAvanceEstado = findViewById(R.id.sens_avance_estado)
+        textoAvanceResultado = findViewById(R.id.sens_avance_resultado)
+        botonAvance = findViewById(R.id.sens_avance_empezar)
+        botonTof5s = findViewById(R.id.sens_tof_5s)
+        findViewById<MaterialButton>(R.id.sens_tope_210).setOnClickListener { fijarTopePrueba(210) }
+        findViewById<MaterialButton>(R.id.sens_tope_190).setOnClickListener { fijarTopePrueba(190) }
+        findViewById<MaterialButton>(R.id.sens_tope_160).setOnClickListener { fijarTopePrueba(160) }
+        findViewById<MaterialButton>(R.id.sens_tope_140).setOnClickListener { fijarTopePrueba(140) }
+        findViewById<MaterialButton>(R.id.sens_tope_menos).setOnClickListener { fijarTopePrueba((topePruebaPwm - 5).coerceIn(80, 210)) }
+        findViewById<MaterialButton>(R.id.sens_tope_mas).setOnClickListener { fijarTopePrueba((topePruebaPwm + 5).coerceIn(80, 210)) }
+        botonAvance.setOnClickListener { iniciarPruebaAvance() }
+        botonTof5s.setOnClickListener { iniciarTof5s() }
         findViewById<MaterialButton>(R.id.sens_paro).setOnClickListener {
             Haptica.corta(this)
             parar("PARO")
@@ -184,6 +213,13 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         SesionCarro.entrar(this, SesionNativa.USUARIO_CALIBRACION)
         logica.pedirPerfil(ControlLogica.Perfil.AUTO)   // SENS solo llega con el perfil AUTO
         logica.alGiro = { codigo, objetivo, real, ms, ant -> alRespuestaGiro(codigo, objetivo, real, ms, ant) }
+        logica.alSens = { _, mm, banderas -> registrarSensPrueba(mm, banderas) }
+        logica.alTofParo = { mm ->
+            if (probandoAvance) {
+                avanceTofParoMm = mm
+                finalizarPruebaAvance("TOF_PARO:${mm} mm")
+            }
+        }
         reloj.removeCallbacks(tareaReloj)
         reloj.post(tareaReloj)
         mostrar()
@@ -194,6 +230,9 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         escalaEsperando = false
         parar("pantalla en segundo plano")
         logica.alGiro = null
+        logica.alSens = null
+        logica.alTofParo = null
+        logica.quitarTopeAuto()
         reloj.removeCallbacks(tareaReloj)
         SesionCarro.dejarDeEscuchar(alCambiar)
         SesionCarro.salir(SesionNativa.USUARIO_CALIBRACION)
@@ -201,6 +240,10 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
     }
 
     private fun parar(motivo: String) {
+        if (probandoAvance) {
+            finalizarPruebaAvance(motivo)
+            return
+        }
         reloj.removeCallbacksAndMessages(null)
         reloj.removeCallbacks(tareaSinRespuesta)
         reloj.post(tareaReloj)
@@ -208,7 +251,9 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
             Log.i(ETIQUETA, "prueba_giro cancelada: $motivo")
         }
         probando = false
+        midiendoTof5s = false
         escalaEsperando = false   // J16: la segunda lectura del ángulo que estuviera pendiente se canceló arriba (hay que volver a tocar el botón)
+        logica.rumbo(false)
         logica.parar()
         mostrar()
     }
@@ -365,6 +410,117 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         botonEscalaQuitar.isEnabled = conectado && escala != null && escala != 0 && escalaPaso == 0 && !probando && !ocupadoEscala
         botonRecalibrar.isEnabled = escalaPaso != 1   // recalibrar o poner el ángulo en cero a mitad de la medición la echaría a perder
         botonCero.isEnabled = escalaPaso != 1
+        val conf = logica.topeAutoConfirmado
+        textoAvanceEstado.text = "Tope avance AUTO: $topePruebaPwm PWM · " + when {
+            !conectado -> "sin conexión"
+            conf == null -> "sin confirmar"
+            conf == 0 -> "carro sin tope (210)"
+            else -> "carro confirmó $conf PWM"
+        } + (if (probandoAvance) "\nCORRIENDO (${(android.os.SystemClock.elapsedRealtime() - avanceInicioMs)} ms)..." else "")
+        val librePruebas = conectado && !probando && !probandoAvance && !midiendoTof5s && !ocupadoEscala
+        botonAvance.isEnabled = librePruebas && logica.perfilConfirmado == ControlLogica.Perfil.AUTO
+        botonTof5s.isEnabled = librePruebas
+    }
+
+    private fun fijarTopePrueba(pwm: Int) {
+        topePruebaPwm = pwm.coerceIn(80, 210)
+        if (logica.conexion == ControlLogica.Conexion.CONECTADO) {
+            logica.enviarTopeAuto(topePruebaPwm)
+        }
+        mostrar()
+    }
+
+    private fun iniciarPruebaAvance() {
+        if (logica.conexion != ControlLogica.Conexion.CONECTADO || probandoAvance || probando || midiendoTof5s) {
+            return
+        }
+        logica.pedirPerfil(ControlLogica.Perfil.AUTO)
+        textoAvanceResultado.text = "Aplicando tope $topePruebaPwm PWM..."
+        logica.enviarTopeAuto(topePruebaPwm, 800L) { ok ->
+            if (!ok) {
+                textoAvanceResultado.text = "El carro no confirmó TOPE_AUTO:$topePruebaPwm (¿firmware anterior?)."
+                mostrar()
+                return@enviarTopeAuto
+            }
+            probandoAvance = true
+            avanceInicioMs = android.os.SystemClock.elapsedRealtime()
+            avanceAngulo0X10 = logica.anguloX10
+            avanceMinTofMm = Int.MAX_VALUE
+            avanceTofParoMm = 0
+            logica.rumbo(logica.rumboActivo)
+            logica.presionar("FORWARD")
+            Log.i(ETIQUETA, "prueba_avance inicio tope=$topePruebaPwm rumbo=${logica.rumboActivo}")
+            mostrar()
+        }
+    }
+
+    private fun finalizarPruebaAvance(motivo: String) {
+        if (!probandoAvance) {
+            return
+        }
+        val ms = (android.os.SystemClock.elapsedRealtime() - avanceInicioMs).coerceAtLeast(1L)
+        probandoAvance = false
+        logica.rumbo(false)
+        logica.parar()
+        val deltaDeg = (logica.anguloX10 - avanceAngulo0X10) / 10.0
+        val vel150 = 150000.0 / ms
+        val minTxt = if (avanceMinTofMm < Int.MAX_VALUE) "$avanceMinTofMm mm" else "libre"
+        val paroTxt = if (avanceTofParoMm > 0) "${avanceTofParoMm} mm" else "ninguno"
+        val resumen = String.format(java.util.Locale.US,
+            "Fin (%s) · tope=%d PWM\nTiempo=%d ms · vel_si_150cm=%.1f cm/s\nΔIMU=%.1f° · minToF=%s · TOF_PARO=%s",
+            motivo, topePruebaPwm, ms, vel150, deltaDeg, minTxt, paroTxt)
+        textoAvanceResultado.text = resumen
+        Log.i(ETIQUETA, String.format(java.util.Locale.US,
+            "prueba_avance fin motivo=%s tope=%d ms=%d vel150=%.2f delta_imu=%.1f min_tof=%s tof_paro=%d",
+            motivo, topePruebaPwm, ms, vel150, deltaDeg, minTxt, avanceTofParoMm))
+        mostrar()
+    }
+
+    private fun registrarSensPrueba(mm: Int, banderas: Int) {
+        val valida = (banderas and 4) != 0
+        if (probandoAvance && valida && mm in 8..1800 && mm < avanceMinTofMm) {
+            avanceMinTofMm = mm
+        }
+        if (midiendoTof5s) {
+            tof5sTotal++
+            if (valida && mm in 8..1800) {
+                tof5sValidas++
+                tof5sDists.add(mm)
+            }
+        }
+    }
+
+    private fun iniciarTof5s() {
+        if (logica.conexion != ControlLogica.Conexion.CONECTADO || midiendoTof5s || probando || probandoAvance) {
+            return
+        }
+        midiendoTof5s = true
+        tof5sTotal = 0
+        tof5sValidas = 0
+        tof5sDists.clear()
+        textoAvanceResultado.text = "Midiendo ToF quieto durante 5 s..."
+        reloj.removeCallbacks(tareaFinTof5s)
+        reloj.postDelayed(tareaFinTof5s, 5000L)
+        mostrar()
+    }
+
+    private fun finalizarTof5s() {
+        if (!midiendoTof5s) {
+            return
+        }
+        midiendoTof5s = false
+        val pct = if (tof5sTotal > 0) 100.0 * tof5sValidas / tof5sTotal else 0.0
+        val ord = tof5sDists.sorted()
+        val minTxt = if (ord.isNotEmpty()) "${ord.first()} mm" else "—"
+        val medTxt = if (ord.isNotEmpty()) "${ord[ord.size / 2]} mm" else "—"
+        val texto = String.format(java.util.Locale.US,
+            "ToF 5 s quieto: %d/%d válidas (%.1f%%)\nmín=%s · mediana=%s",
+            tof5sValidas, tof5sTotal, pct, minTxt, medTxt)
+        textoAvanceResultado.text = texto
+        Log.i(ETIQUETA, String.format(java.util.Locale.US,
+            "tof_5s validas=%d total=%d pct=%.1f min=%s mediana=%s",
+            tof5sValidas, tof5sTotal, pct, minTxt, medTxt))
+        mostrar()
     }
 
     // ── Prueba de giro ────────────────────────────────────────────────────

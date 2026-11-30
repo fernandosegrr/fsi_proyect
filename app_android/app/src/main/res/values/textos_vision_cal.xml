@@ -219,4 +219,9 @@
     <string name="cal_ilus_recta">Dibujo: el carro avanza en línea recta sobre una línea de cinta.</string>
     <string name="cal_ilus_desplazamiento">Dibujo: el carro gira y su centro, marcado con cinta, termina en otro lugar; una flecha une los dos puntos.</string>
     <string name="cal_ilus_resumen">Dibujo: una palomita verde, las mediciones están listas.</string>
+
+    <string name="sens_avance_titulo">Prueba de potencia, avance y frenado (AUTO)</string>
+    <string name="sens_avance_ayuda">Fija el tope solo para avanzar recto en AUTO (no afecta Manual ni giros). Toca «Avanzar recto» y usa PARO al pasar la marca (o deja que frene el láser).</string>
+    <string name="sens_avance_empezar">Avanzar recto (cronómetro)</string>
+    <string name="sens_tof_5s">Medir ToF 5 s (quieto)</string>
 </resources>

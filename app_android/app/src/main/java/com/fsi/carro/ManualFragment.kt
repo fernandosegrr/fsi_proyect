@@ -131,6 +131,7 @@ class ManualFragment : Fragment(R.layout.fragment_manual) {
         logica.usarGiroscopio = ajustes.usarGiroscopio
         logica.usarRumbo = ajustes.usarRumbo
         logica.pedirPerfil(ajustes.perfilDeManual)
+        logica.quitarTopeAuto()
         logica.rumbo(logica.rumboActivo)
         logica.alPong = { ms ->
             sumaPong += ms

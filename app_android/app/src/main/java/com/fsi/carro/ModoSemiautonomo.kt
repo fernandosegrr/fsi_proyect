@@ -55,9 +55,13 @@ class ModoSemiautonomo(
         val NOMBRE_ZONA = arrayOf("IZQUIERDA", "CENTRO", "DERECHA")
     }
 
+    /** Si es > 0 (80..210), limita solo el avance recto de las rutas autónomas sin tocar Manual, giros ni retroceso. */
+    var topeAvanceAuto: Int = 0
+
     private var modeloVigente = false          // autónomo v2: lo último que dijo la fusión sobre el detector de objetos
     private val manejador = Handler(Looper.getMainLooper())
     private var ultimoComando = NavegadorNativa.CMD_STOP
+    private var ultimoEstadoNav = -1
     private var giroPorAnguloAntes = false   // el giro del tick anterior lo hacía el firmware (J11)
     private var rumboEncendido = false       // J16: esta ruta le pidió al firmware que sostenga el rumbo (RUMBO:ON)
     private val rumboSalida = IntArray(1)
@@ -232,7 +236,8 @@ class ModoSemiautonomo(
         tofParoSinAtender = false
         NavegadorNativa.ponerRumboFw(if (rumboEncendido) 1 else 0)
         logica.rumbo(rumboEncendido)   // RUMBO:ON (o RUMBO:OFF, para no heredar el de una ruta anterior); con un firmware anterior no se manda nada
-        Log.i("SENS_DIAG", "ruta: rumbo_fw=$rumboEncendido (caps=${logica.capsRumbo} interruptor=${logica.usarRumbo})")
+        if (topeAvanceAuto > 0) logica.enviarTopeAuto(topeAvanceAuto) else logica.quitarTopeAuto()
+        Log.i("SENS_DIAG", "ruta: rumbo_fw=$rumboEncendido (caps=${logica.capsRumbo} interruptor=${logica.usarRumbo}) tope_auto=$topeAvanceAuto")
         val codigoRuta = NavegadorNativa.cargarRuta(ruta)
         if (codigoRuta != 0) {
             mensaje = "Ruta no válida (código $codigoRuta)"
@@ -293,6 +298,7 @@ class ModoSemiautonomo(
         }
         ultimaFaseLog = -1
         ultimosReintentosLog = -1
+        ultimoEstadoNav = -1
         ultimoComando = NavegadorNativa.CMD_STOP
         ultimoCuadroMs = SystemClock.elapsedRealtime()
         ultimoEstadoCentro = -1
@@ -318,6 +324,9 @@ class ModoSemiautonomo(
         }
         NavegadorNativa.cancelar()
         apagarRumbo()
+        if (topeAvanceAuto > 0) {
+            logica.quitarTopeAuto()
+        }
         escribirResumenDePrueba()
         if (estabaActivo || ultimoComando != NavegadorNativa.CMD_STOP) {
             Log.i(ETIQUETA, "cancelado: $motivo")
@@ -418,6 +427,15 @@ class ModoSemiautonomo(
         }
         val comando = NavegadorNativa.tick(ahora, cuadro != null, cuadro ?: IntArray(10))
         val estado = NavegadorNativa.estado()[NavegadorNativa.E_ESTADO]
+        if (topeAvanceAuto > 0) {
+            if (estado == NavegadorNativa.AYUDA && ultimoEstadoNav != NavegadorNativa.AYUDA) {
+                logica.quitarTopeAuto()
+            } else if (ultimoEstadoNav == NavegadorNativa.AYUDA && estado != NavegadorNativa.AYUDA &&
+                estado != NavegadorNativa.TERMINADO && estado != NavegadorNativa.ERROR && estado != NavegadorNativa.ESPERANDO) {
+                logica.enviarTopeAuto(topeAvanceAuto)
+            }
+        }
+        ultimoEstadoNav = estado
         // Autónomo v2, caja negra: el estado de este tick, lo que mandó el carro y, si hubo cuadro nuevo, los números de la visión.
         CajaNegra.linea(NavegadorNativa.cajaNegra(ahora) + " ang=${logica.anguloX10} mm=${logica.distanciaMm} bs=${logica.banderasSens}")
         if (cuadro != null && fuente != null) {
@@ -466,6 +484,9 @@ class ModoSemiautonomo(
         registrarDiagnostico()
         if (estado == NavegadorNativa.TERMINADO || estado == NavegadorNativa.ERROR || estado == NavegadorNativa.ESPERANDO) {
             apagarRumbo()
+            if (topeAvanceAuto > 0) {
+                logica.quitarTopeAuto()
+            }
             activo = false
             avanzando = false
             mensaje = NavegadorNativa.textoEstado(estado)

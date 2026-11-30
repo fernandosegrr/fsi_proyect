@@ -398,6 +398,128 @@
                         android:text="@string/sens_escala_quitar" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
+
+            <!-- Prueba rápida de potencia, avance y frenado AUTO -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/e3">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/e2">
+
+                    <TextView
+                        style="@style/Texto.Subtitulo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/sens_avance_titulo" />
+
+                    <TextView
+                        style="@style/Texto.Suave"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/sens_avance_ayuda" />
+
+                    <TextView
+                        android:id="@+id/sens_avance_estado"
+                        style="@style/Texto.Cifras"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/e1" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/e1"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/sens_tope_210"
+                            style="@style/Boton.Secundario"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/toque_minimo"
+                            android:layout_marginEnd="@dimen/e0"
+                            android:layout_weight="1"
+                            android:text="210" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/sens_tope_190"
+                            style="@style/Boton.Secundario"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/toque_minimo"
+                            android:layout_marginEnd="@dimen/e0"
+                            android:layout_weight="1"
+                            android:text="190" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/sens_tope_160"
+                            style="@style/Boton.Secundario"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/toque_minimo"
+                            android:layout_marginEnd="@dimen/e0"
+                            android:layout_weight="1"
+                            android:text="160" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/sens_tope_140"
+                            style="@style/Boton.Secundario"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/toque_minimo"
+                            android:layout_weight="1"
+                            android:text="140" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/e1"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/sens_tope_menos"
+                            style="@style/Boton.Secundario"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/toque_minimo"
+                            android:layout_marginEnd="@dimen/e0"
+                            android:layout_weight="1"
+                            android:text="-5" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/sens_tope_mas"
+                            style="@style/Boton.Secundario"
+                            android:layout_width="0dp"
+                            android:layout_height="@dimen/toque_minimo"
+                            android:layout_weight="1"
+                            android:text="+5" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/sens_avance_empezar"
+                        style="@style/Boton.Primario"
+                        android:layout_width="match_parent"
+                        android:layout_height="@dimen/toque_minimo"
+                        android:layout_marginTop="@dimen/e1"
+                        android:text="@string/sens_avance_empezar" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/sens_tof_5s"
+                        style="@style/Boton.Secundario"
+                        android:layout_width="match_parent"
+                        android:layout_height="@dimen/toque_minimo"
+                        android:layout_marginTop="@dimen/e1"
+                        android:text="@string/sens_tof_5s" />
+
+                    <TextView
+                        android:id="@+id/sens_avance_resultado"
+                        style="@style/Texto.Cifras"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/e1" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </ScrollView>
 
