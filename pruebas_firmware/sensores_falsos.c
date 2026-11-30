@@ -5,6 +5,7 @@
 #include <string.h>
 #include "sensores_falsos.h"
 #include "hw_sensores.h"
+#include "config.h"
 
 uint64_t falso_us;
 
@@ -184,7 +185,7 @@ int hw_tof_listo(void)
     if (falso_tof_modo == 2) {
         return 0;
     }
-    return (falso_us - tof_ultima_us) >= 33000u ? 1 : 0;
+    return (falso_us - tof_ultima_us) >= (uint64_t)TOF_PERIODO_MS * 1000u ? 1 : 0;
 }
 
 int hw_tof_leer(int *mm)

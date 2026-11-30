@@ -59,6 +59,7 @@ static int      n_duraciones[RANURAS];
 static int      sig_duracion[RANURAS];
 
 static int ranura_de(int perfil, int s) { return (perfil == PERFIL_AUTO ? 2 : 0) + (s > 0 ? 1 : 0); }
+static void informar(uint32_t ahora_ms);
 
 static int mediana_duracion(int r)
 {
@@ -164,6 +165,9 @@ int giro_pedir(const char *texto)
         sensores_enviar(SENSORES_DESTINO_WS, imu_motivo() == IMU_MOTIVO_SESGO || imu_estado() == IMU_ESTADO_CALIBRANDO ?
                         "GIRO_ERROR:sin_sesgo" : "GIRO_ERROR:sin_imu");
         return 0;
+    }
+    if (estado == G_ASENTANDO && resultado == R_ABORTADO && !carro_motores_en_marcha()) {
+        informar(hw_millis());   /* cierra el giro ya abortado con motores quietos para aceptar el nuevo GIRAR */
     }
     if (estado != G_INACTIVO || carro_motores_en_marcha()) {
         sensores_enviar(SENSORES_DESTINO_WS, "GIRO_ERROR:ocupado");
@@ -344,7 +348,17 @@ void giro_actualizar(uint32_t ahora_ms)
     }
 
     /* ASENTANDO */
-    if ((uint32_t)(ahora_ms - freno_ms) >= GIRO_ASENTAR_MS || imu_estado() != IMU_ESTADO_LISTA) {
-        informar(ahora_ms);
+    {
+        int32_t vel_abs = imu_velocidad_x10();
+
+        if (vel_abs < 0) {
+            vel_abs = -vel_abs;
+        }
+        if ((uint32_t)(ahora_ms - freno_ms) >= GIRO_ASENTAR_MS ||
+            (resultado == R_ABORTADO && !carro_motores_en_marcha() &&
+             (uint32_t)(ahora_ms - freno_ms) >= GIRO_ASENTAR_ABORTADO_MS && vel_abs <= 50) ||
+            imu_estado() != IMU_ESTADO_LISTA) {
+            informar(ahora_ms);
+        }
     }
 }

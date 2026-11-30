@@ -1154,21 +1154,24 @@ static void prueba_laser_lecturas(void)
     falso_tof_mm = 65535;
     avanzar_ms(200);
     caso("65535 = libre", tof_mm() == TOF_LIBRE_MM && !tof_valida());
+    falso_tof_mm = 2200;
+    avanzar_ms(250);
+    caso("2200 mm (mas lejos de TOF_LIBRE_MM) = libre", tof_mm() == TOF_LIBRE_MM && !tof_valida());
     falso_tof_mm = 1500;
-    avanzar_ms(200);
-    caso("1500 mm (mas lejos de 1200) = libre", tof_mm() == TOF_LIBRE_MM && !tof_valida());
-    falso_tof_mm = 1200;
-    avanzar_ms(200);
-    caso("1200 mm exactos es una medida valida", tof_mm() == 1200 && tof_valida());
+    avanzar_ms(250);
+    caso("1500 mm (<= TOF_LIBRE_MM=1800) es una medida valida", tof_mm() == 1500 && tof_valida());
+    falso_tof_mm = TOF_LIBRE_MM;
+    avanzar_ms(250);
+    caso("TOF_LIBRE_MM exacto es una medida valida", tof_mm() == TOF_LIBRE_MM && tof_valida());
     falso_tof_mm = 300;
-    avanzar_ms(200);
+    avanzar_ms(250);
     caso("300 mm: tof_mm = 300 y medida valida", tof_mm() == 300 && tof_valida());
-    caso("a unas 30 lecturas por segundo (200 ms dan 5 a 7)", tof_lecturas() > 0);
+    caso("a unas 22 lecturas por segundo (250 ms dan varias)", tof_lecturas() > 0);
     {
         uint32_t antes = tof_lecturas();
 
         avanzar_ms(1000);
-        caso("1 s de lecturas: entre 25 y 32", tof_lecturas() - antes >= 25 && tof_lecturas() - antes <= 32);
+        caso("1 s de lecturas con periodo 45 ms: entre 18 y 26", tof_lecturas() - antes >= 18 && tof_lecturas() - antes <= 26);
     }
 
     /* Un pico suelto no cambia la distancia informada (mediana de 3). */
@@ -1272,7 +1275,7 @@ static void prueba_laser_paro(void)
     avanzando_en_auto();
     n_msg = 0;
     falso_tof_mm = 100;
-    avanzar_ms(34);
+    avanzar_ms(TOF_PERIODO_MS + 1);
     falso_tof_mm = 8190;
     avanzar_ms(200);
     orden("FORWARD");
@@ -1282,7 +1285,7 @@ static void prueba_laser_paro(void)
     /* Cercana y DOS «sin eco» seguidos, de nuevo cercana...: la racha se rompe y nunca hay 2 cercanas seguidas (SEG=3: un solo «sin eco» no la rompe, dos sí). */
     for (i = 0; i < 9; i++) {
         falso_tof_mm = (i % 3 == 0) ? 100 : 8190;
-        avanzar_ms(35);
+        avanzar_ms(TOF_PERIODO_MS + 2);
         if (i % 4 == 0) orden("FORWARD");
     }
     caso("cercana + dos sin eco seguidos (la racha se rompe) no frenan", carro_avanzando() && sensores_paros_tof() == 0);
@@ -1914,6 +1917,46 @@ static void prueba_escala_imu(void)
     escala_modelo = 1.0;
 }
 
+static void prueba_diagnostico_30nov_fw(void)
+{
+    int objetivo = 0, real_x10 = 0, ms = 0;
+
+    printf("-- 30-nov: carrera giro abortado + GIRAR siguiente, mayoria ToF y limites de seguridad --\n");
+
+    /* 1. Reproduccion exacta de cn_20261130_100213: GIRAR:94 -> STOP (aborta) -> 335 ms despues GIRAR:-80.
+     * Antes devolvia GIRO_ERROR:ocupado y tiraba al navegador a giro ciego por tiempo. */
+    arrancar(10.0, 3);
+    n_msg = 0;
+    orden("GIRAR:94");
+    avanzar_ms(350);
+    orden("STOP");
+    avanzar_ms(335);
+    caso("30-nov aborto + 335 ms: el firmware ya salio o acepta rearmar el siguiente giro sin GIRO_ERROR:ocupado", !carro_motores_en_marcha());
+    orden("GIRAR:-80");
+    avanzar_ms(30);
+    caso("30-nov GIRAR:-80 a 335 ms del STOP NO responde GIRO_ERROR:ocupado y arranca en lazo cerrado",
+         ultimo_mensaje("GIRO_ERROR:ocupado") == NULL && giro_activo());
+    avanzar_ms(3000);
+    caso("... y el segundo giro termina con GIRO_OK:-80",
+         leer_giro("GIRO_OK", &objetivo, &real_x10, &ms) == 3 && objetivo == -80 && real_x10 < -700 && real_x10 > -900);
+
+    /* 2. ToF mayoria de 3 en valida: un sin eco aislado entre dos validas mantiene valida=1, pero 2 sin eco seguidos -> valida=0. */
+    arrancar(10.0, 3);
+    tof_probar_lectura(850, 100u);
+    tof_probar_lectura(850, 145u);
+    tof_probar_lectura(8190, 190u);
+    caso("30-nov ToF flicker aislado (850, 850, 8190): mantiene valida=1 y distancia real 850 mm", tof_valida() == 1 && tof_mm() == 850);
+    tof_probar_lectura(860, 235u);
+    caso("30-nov ToF recupera con 860 tras sin eco (850, 8190, 860): valida=1 y distancia 860 mm", tof_valida() == 1 && tof_mm() == 860);
+    tof_probar_lectura(8190, 280u);
+    tof_probar_lectura(8190, 325u);
+    caso("30-nov ToF sin eco sostenido (860, 8190, 8190): NO inventa lectura y queda valida=0", tof_valida() == 0 && tof_mm() == TOF_LIBRE_MM);
+
+    /* 3. Limites de seguridad inviolables intactos. */
+    caso("30-nov seguridad inviolable: TOF_PARO=150, TOF_BLOQUEO=180, perdidas=1, watchdog=1000 ms",
+         TOF_PARO_MM == 150 && TOF_BLOQUEO_MM == 180 && TOF_PERDIDAS_TOLERADAS == 1 && TIEMPO_WATCHDOG_MS == 1000u);
+}
+
 int main(void)
 {
     prueba_conversiones();
@@ -1937,6 +1980,7 @@ int main(void)
     prueba_no_bloquea();
     prueba_mensajes();
     prueba_escala_imu();
+    prueba_diagnostico_30nov_fw();
 
     printf("\n%d casos, %d fallos\n", casos, fallos);
     return fallos == 0 ? 0 : 1;

@@ -33,6 +33,7 @@ static int      ultimas_bloqueo[TOF_PARO_LECTURAS];
  * lista (tras ~33 s frente a algo, TOF_PARO:<mm> podía llevar una distancia vieja en una de las casillas). */
 static int      indice_cerca = 0, indice_bloqueo = 0;
 static int      ventana[3];                   /* para la mediana */
+static int      ventana_val[3];               /* validez paralela a ventana (mayoria de 3) */
 static int      ventana_n       = 0;
 static int      filtrado        = TOF_LIBRE_MM;
 static uint32_t total_lecturas  = 0;
@@ -50,6 +51,7 @@ static void caer(void)
     cerca_seguidas = 0;
     bloqueo_seguidas = 0;
     valida = 0;
+    ventana_val[0] = ventana_val[1] = ventana_val[2] = 0;
     hay_reintento_programado = 0;   /* el primer reintento se programa en la siguiente vuelta, TOF_REINTENTO_MS después */
 }
 
@@ -103,6 +105,7 @@ int tof_iniciar(void)
     bloqueo_seguidas = 0;
     perdidas_seguidas = 0;
     ventana_n = 0;
+    ventana_val[0] = ventana_val[1] = ventana_val[2] = 0;
     filtrado = TOF_LIBRE_MM;
     total_lecturas = 0;
     proximo_ms = 0;
@@ -132,6 +135,7 @@ static int mediana3(int a, int b, int c)
 static void procesar(int crudo, uint32_t ahora_ms)
 {
     int valor;
+    int es_valida;
 
     ultima_lectura_ms = ahora_ms;
     hay_lectura = 1;
@@ -144,7 +148,7 @@ static void procesar(int crudo, uint32_t ahora_ms)
     if (crudo < 0 || crudo == 8190 || crudo == 65535 || crudo > TOF_LIBRE_MM) {
         const int sin_eco = (crudo < 0 || crudo == 8190 || crudo == 65535);
 
-        valida = 0;
+        es_valida = 0;
         if (sin_eco) {
             if (perdidas_seguidas < 1000) {
                 perdidas_seguidas++;
@@ -160,7 +164,7 @@ static void procesar(int crudo, uint32_t ahora_ms)
         }
         valor = TOF_LIBRE_MM;
     } else {
-        valida = 1;
+        es_valida = 1;
         perdidas_seguidas = 0;
         valor = crudo;
         if (crudo < TOF_BLOQUEO_MM) {
@@ -188,14 +192,19 @@ static void procesar(int crudo, uint32_t ahora_ms)
 
         for (i = ventana_n; i < 3; i++) {
             ventana[i] = valor;                          /* la primera lectura llena la ventana */
+            ventana_val[i] = es_valida;
         }
         ventana_n = 3;
     } else {
         ventana[0] = ventana[1];
         ventana[1] = ventana[2];
         ventana[2] = valor;
+        ventana_val[0] = ventana_val[1];
+        ventana_val[1] = ventana_val[2];
+        ventana_val[2] = es_valida;
     }
     filtrado = mediana3(ventana[0], ventana[1], ventana[2]);
+    valida = (ventana_val[0] + ventana_val[1] + ventana_val[2] >= 2) ? 1 : 0;
 }
 
 void tof_probar_lectura(int mm_crudo, uint32_t ahora_ms)
@@ -233,6 +242,7 @@ void tof_actualizar(uint32_t ahora_ms, int puede_bloquear)
             hay_lectura = 0;
             arranque_marcado = 0;
             ventana_n = 0;
+            ventana_val[0] = ventana_val[1] = ventana_val[2] = 0;
             proximo_ms = 0;
             eventos |= TOF_EVT_RECUPERADO;
         }

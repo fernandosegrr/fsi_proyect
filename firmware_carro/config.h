@@ -240,11 +240,12 @@
 #define GIRO_ANT_MIN_GRADOS      30
 #define GIRO_ANT_GUARDAR_DIF_MS  3
 #define GIRO_ASENTAR_MS          750 /* deja medir la cola de inercia con anticipaciones de hasta 250 ms */
+#define GIRO_ASENTAR_ABORTADO_MS 250 /* giro abortado con motores quietos: espera minima antes de informar o rearmar */
 
 /* SENSOR LÁSER VL53L0X: una lectura cada TOF_PERIODO_MS sin bloquear loop(). 8190, 65535, valores sobre TOF_LIBRE_MM o "sin eco" significan LIBRE (no hay nada a la vista).
  * Parada de emergencia (solo perfil AUTO, solo avanzando): TOF_PARO_LECTURAS lecturas válidas seguidas menores de TOF_PARO_MM frenan con __STOP_AUTO y avisan TOF_PARO:<mm>.
  * Tres errores seguidos, o más de TOF_SIN_DATOS_MS sin ninguna lectura, marcan el sensor como caído. */
-#define TOF_PERIODO_MS           33       /* tiempo de medida del sensor (el valor por defecto de la librería de Pololu) */
+#define TOF_PERIODO_MS           45       /* tiempo de medida del sensor (mas largo para mejorar SNR bajo luz ambiental) */
 #define TOF_SONDEO_MS            4        /* mientras espera la medida, pregunta si está lista cada tantos ms (no en cada vuelta, para no llenar el bus) */
 /* Autónomo v3 (SEG=3): TOF_PARO_MM 150 y TOF_BLOQUEO_MM 180 (antes 120 y 150). El pulso de arranque a plena potencia (250 ms, ~9.5 cm) y la distancia del sensor al frente del carro (e,
  * NO MEDIDA) hacen que 120 mm pueda no alcanzar si e es de 2 cm o más (docs/investigacion_autonomo/10_seguridad_funcional.md, modelo propio). Más conservador, nunca menos;
@@ -267,7 +268,7 @@
 #ifndef TOF_PERDIDAS_TOLERADAS
 #define TOF_PERDIDAS_TOLERADAS   1
 #endif
-#define TOF_LIBRE_MM             1200
+#define TOF_LIBRE_MM             1800
 #define TOF_MIN_VALIDO_MM        8        /* menos de esto es basura del sensor: se ignora (ni libre ni cerca) */
 #define TOF_ERRORES_MAX          3
 #define TOF_INTENTOS_INICIO      5        /* init() de la librería de Pololu falla a veces justo al encender: se reintenta (los reintentos se cuentan: CAPS y ARR?) */
