@@ -60,6 +60,7 @@
         <activity
             android:name=".SensoresActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait" />
 
         <!-- Calibración del giro con el giroscopio (J12): 3 giros por lado que inicia el usuario; ver CalibrarGiroActivity.kt. -->

@@ -17,6 +17,7 @@
  */
 package com.fsi.carro
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -86,13 +87,16 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
     private var avanceAngulo0X10 = 0
     private var avanceMinTofMm = Int.MAX_VALUE
     private var avanceTofParoMm = 0
+    private var avanceDuracionMs = 0
+    private val tareaFinAvanceTiempo = Runnable { finalizarPruebaAvance("tiempo_${avanceDuracionMs}ms") }
     private var midiendoTof5s = false
     private var tof5sTotal = 0
     private var tof5sValidas = 0
     private val tof5sDists = ArrayList<Int>()
     private val tareaFinTof5s = Runnable { finalizarTof5s() }
 
-    private val alCambiar: () -> Unit = { mostrar() }
+    private val refresco = RefrescoAcotado(150L) { mostrar() }
+    private val alCambiar: () -> Unit = { refresco.pedir() }
 
     /** El aviso «el carro no contestó»: se cancela en cuanto llega la respuesta, al empezar otra prueba y al parar (si no, el aviso de una prueba vieja marcaba como fallida la siguiente). */
     private val tareaSinRespuesta = Runnable {
@@ -228,6 +232,7 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
     override fun onPause() {
         escalaPaso = 0           // J16: al volver no se sabe qué pasó con el carro: la medición de la escala empieza de nuevo
         escalaEsperando = false
+        refresco.cancelar()
         parar("pantalla en segundo plano")
         logica.alGiro = null
         logica.alSens = null
@@ -237,6 +242,47 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         SesionCarro.dejarDeEscuchar(alCambiar)
         SesionCarro.salir(SesionNativa.USUARIO_CALIBRACION)
         super.onPause()
+    }
+
+    override fun onNewIntent(intento: Intent) {
+        super.onNewIntent(intento)
+        setIntent(intento)
+        procesarAccionIntent(intento)
+    }
+
+    private fun procesarAccionIntent(intento: Intent?) {
+        val accion = intento?.getStringExtra("accion") ?: return
+        intento.removeExtra("accion")
+        when (accion) {
+            "avance" -> {
+                val tope = intento.getIntExtra("tope", topePruebaPwm).coerceIn(80, 210)
+                val duracionMs = intento.getIntExtra("duracion_ms", 0)
+                val esperarLaser = intento.getBooleanExtra("esperar_laser", false)
+                val rumboForzado = when (intento.getStringExtra("rumbo")?.lowercase()) {
+                    "on", "true", "1" -> true
+                    "off", "false", "0" -> false
+                    else -> null
+                }
+                val durEfectiva = when {
+                    duracionMs > 0 -> duracionMs.coerceIn(300, 10000)
+                    esperarLaser -> 6000
+                    else -> 0
+                }
+                topePruebaPwm = tope
+                iniciarPruebaAvance(durEfectiva, rumboForzado)
+            }
+            "tof_5s" -> iniciarTof5s()
+            "giro" -> probarGiro(intento.getIntExtra("grados", 90))
+            "balance" -> {
+                val valor = intento.getIntExtra("valor", 0)
+                if (valor in 800..1000) {
+                    logica.enviarBalance(ControlLogica.Perfil.AUTO, valor, 1000L) { ok ->
+                        Log.i(ETIQUETA, "balance_adb valor=$valor ok=$ok")
+                    }
+                }
+            }
+            "paro" -> parar("PARO adb")
+        }
     }
 
     private fun parar(motivo: String) {
@@ -357,12 +403,18 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
 
     // ── Estado en pantalla ────────────────────────────────────────────────
 
+    private fun ponerSiCambia(vista: TextView, texto: String) {
+        if (vista.text.toString() != texto) {
+            vista.text = texto
+        }
+    }
+
     private fun mostrar() {
         val conectado = logica.conexion == ControlLogica.Conexion.CONECTADO
         val giroOk = logica.capsGiroscopio == true
         val laserOk = logica.capsLaser == true
         val contesto = logica.capsGiroscopio != null
-        findViewById<TextView>(R.id.sens_versiones).text = "${logica.versionFirmware}\nApp ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH})"
+        ponerSiCambia(findViewById(R.id.sens_versiones), "${logica.versionFirmware}\nApp ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH})")
         when {
             !conectado -> chip.poner(Nivel.AVISO, getString(R.string.sens_chip_sin_conexion))
             !contesto -> chip.poner(Nivel.AVISO, getString(R.string.sens_chip_ninguno))
@@ -372,37 +424,46 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         }
         val frescoMs = android.os.SystemClock.elapsedRealtime() - logica.ultimoSensMs
         val hayAngulo = giroOk && logica.ultimoSensMs != 0L && frescoMs < 1500L
-        textoGiro.text = if (!contesto) "Giroscopio: sin respuesta del carro"
+        val lineaGiro1 = if (!contesto) "Giroscopio: sin respuesta del carro"
             else if (!giroOk) "Giroscopio: ${if (logica.imuEstado == 1) "calibrando sesgo" else "MAL (motivo ${logica.imuMotivo})"}; las rutas usan giros por tiempo"
             else "Giroscopio: ok · " + (if (hayAngulo) "ángulo ${"%.1f".format(logica.anguloX10 / 10.0)}°" else "ángulo —") +
                 (logica.sesgoX100?.let { " · sesgo ${"%.2f".format(it / 100.0)} °/s" } ?: "") + (if (logica.usarGiroscopio) " · en uso" else " · apagado")
-        textoGiro.append("\nReintentos del sesgo: ${logica.imuReintentos}. Últimos arranques con reintentos del giroscopio: ${logica.imuArranquesConReintentos} de ${logica.imuArranquesAnotados}.")
+        val lineaGiro2 = "Reintentos del sesgo: ${logica.imuReintentos}. Últimos arranques con reintentos del giroscopio: ${logica.imuArranquesConReintentos} de ${logica.imuArranquesAnotados}."
         // J16: si este firmware sabe sostener el rumbo al avanzar y si las rutas lo van a usar (lo decide ControlLogica.rumboActivo).
-        textoGiro.append("\nRumbo al avanzar: " + when (logica.capsRumbo) {
+        val lineaGiro3 = "Rumbo al avanzar: " + when (logica.capsRumbo) {
             null -> "sin respuesta del carro"
             false -> "este firmware no lo tiene (anterior a J16)"
             true -> if (logica.rumboActivo) "disponible · en uso en las rutas" else if (!logica.usarRumbo) "disponible · apagado" else "disponible · no actúa sin el giroscopio"
-        } + (if (logica.ultimoRumbo.isNotEmpty()) "\nÚltimo estado del rumbo: ${logica.ultimoRumbo}" else ""))
+        } + (if (logica.ultimoRumbo.isNotEmpty()) "\nÚltimo estado del rumbo: ${logica.ultimoRumbo}" else "")
+        ponerSiCambia(textoGiro, "$lineaGiro1\n$lineaGiro2\n$lineaGiro3")
+
         val hayDistancia = laserOk && logica.ultimoSensMs != 0L && frescoMs < 1500L
-        textoLaser.text = if (!contesto) "Láser: sin respuesta del carro"
-            else if (!laserOk) "Láser: MAL (no funciona; sin freno de emergencia)"
-            else "Láser: ok · " + (if (!hayDistancia) "distancia —" else if (logica.banderasSens and 4 != 0) "${logica.distanciaMm} mm" else "libre (más de 1.2 m)") +
-                (if (logica.usarSensorDistancia) " · en uso" else " · apagado") +
-                (if (logica.tofReintentos > 0) "\n" + getString(R.string.sens_laser_reintentos, logica.tofReintentos) else "") +
-                (if (logica.arranquesAnotados > 0) "\n" + getString(R.string.sens_arranques, logica.arranquesConReintentos, logica.arranquesAnotados) else "")
-        textoAviso.text = if (!conectado) getString(R.string.sens_sin_conexion_prueba) else if (!contesto) getString(R.string.sens_sin_firmware) else
+        val textoLaserNuevo = buildString {
+            append(
+                if (!contesto) "Láser: sin respuesta del carro"
+                else if (!laserOk) "Láser: MAL (no funciona; sin freno de emergencia)"
+                else "Láser: ok · " + (if (!hayDistancia) "distancia —" else if (logica.banderasSens and 4 != 0) "${logica.distanciaMm} mm" else "libre (>1.8 m)") +
+                    (if (logica.usarSensorDistancia) " · en uso" else " · apagado")
+            )
+            if (logica.tofReintentos > 0) append("\n").append(getString(R.string.sens_laser_reintentos, logica.tofReintentos))
+            if (logica.arranquesAnotados > 0) append("\n").append(getString(R.string.sens_arranques, logica.arranquesConReintentos, logica.arranquesAnotados))
+        }
+        ponerSiCambia(textoLaser, textoLaserNuevo)
+
+        val avisoNuevo = if (!conectado) getString(R.string.sens_sin_conexion_prueba) else if (!contesto) getString(R.string.sens_sin_firmware) else
             (if (logica.laserArrancaMal) getString(R.string.sens_aviso_arranques) + "\n" else "") + logica.ultimoAvisoSensores
-        textoAviso.visibility = if (textoAviso.text.isEmpty()) View.GONE else View.VISIBLE
+        ponerSiCambia(textoAviso, avisoNuevo)
         val puedeProbar = conectado && !probando && logica.perfilConfirmado == ControlLogica.Perfil.AUTO
         botonIzq.isEnabled = puedeProbar
         botonDer.isEnabled = puedeProbar
 
         // J16: escala del giroscopio.
         val escala = logica.escalaImuPpm
-        textoEscala.text = (if (!conectado) "Sin conexión con el carro."
+        val escalaTextoNuevo = (if (!conectado) "Sin conexión con el carro."
             else if (escala == null) (if (contesto) "Este firmware no la tiene (anterior a J16): no se puede corregir." else "Sin respuesta del carro.")
             else "Corrección en uso: ${"%+d".format(escala)} ppm (${"%+.2f".format(escala / 10000.0)} %)") +
             (if (escalaMensaje.isNotEmpty()) "\n" + escalaMensaje else "")
+        ponerSiCambia(textoEscala, escalaTextoNuevo)
         val ocupadoEscala = escalaEsperando || escalaEnviando
         botonEscala.setText(when (escalaPaso) { 1 -> R.string.sens_escala_termine; 2 -> R.string.sens_escala_guardar; else -> R.string.sens_escala_empezar })
         botonEscala.isEnabled = conectado && escala != null && giroOk && !probando && !ocupadoEscala
@@ -411,12 +472,14 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         botonRecalibrar.isEnabled = escalaPaso != 1   // recalibrar o poner el ángulo en cero a mitad de la medición la echaría a perder
         botonCero.isEnabled = escalaPaso != 1
         val conf = logica.topeAutoConfirmado
-        textoAvanceEstado.text = "Tope avance AUTO: $topePruebaPwm PWM · " + when {
+        val lineaEstado1 = "Tope avance AUTO: $topePruebaPwm PWM · " + when {
             !conectado -> "sin conexión"
             conf == null -> "sin confirmar"
             conf == 0 -> "carro sin tope (210)"
             else -> "carro confirmó $conf PWM"
-        } + (if (probandoAvance) "\nCORRIENDO (${(android.os.SystemClock.elapsedRealtime() - avanceInicioMs)} ms)..." else "")
+        }
+        val lineaEstado2 = if (probandoAvance) "CORRIENDO (${(android.os.SystemClock.elapsedRealtime() - avanceInicioMs)} ms)..." else "En espera (listo para probar)"
+        ponerSiCambia(textoAvanceEstado, "$lineaEstado1\n$lineaEstado2")
         val librePruebas = conectado && !probando && !probandoAvance && !midiendoTof5s && !ocupadoEscala
         botonAvance.isEnabled = librePruebas && logica.perfilConfirmado == ControlLogica.Perfil.AUTO
         botonTof5s.isEnabled = librePruebas
@@ -430,9 +493,16 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
         mostrar()
     }
 
-    private fun iniciarPruebaAvance() {
+    private fun iniciarPruebaAvance(duracionMs: Int = 0, rumboForzado: Boolean? = null) {
         if (logica.conexion != ControlLogica.Conexion.CONECTADO || probandoAvance || probando || midiendoTof5s) {
             return
+        }
+        reloj.removeCallbacks(tareaFinAvanceTiempo)
+        avanceDuracionMs = duracionMs
+        val usarRumboPrueba = when (rumboForzado) {
+            null -> logica.rumboActivo
+            true -> logica.capsRumbo == true && logica.giroscopioActivo
+            false -> false
         }
         logica.pedirPerfil(ControlLogica.Perfil.AUTO)
         textoAvanceResultado.text = "Aplicando tope $topePruebaPwm PWM..."
@@ -447,14 +517,18 @@ class SensoresActivity : androidx.appcompat.app.AppCompatActivity() {
             avanceAngulo0X10 = logica.anguloX10
             avanceMinTofMm = Int.MAX_VALUE
             avanceTofParoMm = 0
-            logica.rumbo(logica.rumboActivo)
+            logica.rumbo(usarRumboPrueba)
             logica.presionar("FORWARD")
-            Log.i(ETIQUETA, "prueba_avance inicio tope=$topePruebaPwm rumbo=${logica.rumboActivo}")
+            if (duracionMs > 0) {
+                reloj.postDelayed(tareaFinAvanceTiempo, duracionMs.toLong())
+            }
+            Log.i(ETIQUETA, "prueba_avance inicio tope=$topePruebaPwm duracion_ms=$duracionMs rumbo=$usarRumboPrueba")
             mostrar()
         }
     }
 
     private fun finalizarPruebaAvance(motivo: String) {
+        reloj.removeCallbacks(tareaFinAvanceTiempo)
         if (!probandoAvance) {
             return
         }

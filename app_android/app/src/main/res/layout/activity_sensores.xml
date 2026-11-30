@@ -206,21 +206,24 @@
                         style="@style/Texto.Cifras"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/e1" />
+                        android:layout_marginTop="@dimen/e1"
+                        android:minLines="5" />
 
                     <TextView
                         android:id="@+id/sens_texto_laser"
                         style="@style/Texto.Cifras"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/e1" />
+                        android:layout_marginTop="@dimen/e1"
+                        android:minLines="3" />
 
                     <TextView
                         android:id="@+id/sens_texto_aviso"
                         style="@style/Texto.Suave"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/e1" />
+                        android:layout_marginTop="@dimen/e1"
+                        android:minLines="1" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/sens_recalibrar"
@@ -428,7 +431,8 @@
                         style="@style/Texto.Cifras"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/e1" />
+                        android:layout_marginTop="@dimen/e1"
+                        android:minLines="2" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -517,7 +521,8 @@
                         style="@style/Texto.Cifras"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/e1" />
+                        android:layout_marginTop="@dimen/e1"
+                        android:minLines="4" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
