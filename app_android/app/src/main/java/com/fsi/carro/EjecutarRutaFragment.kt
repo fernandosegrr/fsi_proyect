@@ -395,11 +395,16 @@ class EjecutarRutaFragment : Fragment(R.layout.fragment_ejecutar) {
             fallarPreparacion(Mensaje(getString(R.string.ejecutar_piso_error), getString(R.string.ejecutar_piso_error_hacer)))
         } else if (informe.estadoArranque == ObstaculosNativa.APR_ESTADO_RECHAZA_OBJETO) {
             pisoFijoRuta = false
-            fallarPreparacion(Mensaje(informe.mensajeEstado, getString(R.string.ejecutar_piso_objeto_hacer)))
+            val detalleObj = if (informe.mensajeEstado.isNotEmpty()) {
+                "${informe.mensajeEstado}. ${getString(R.string.ejecutar_piso_objeto_hacer)}"
+            } else {
+                getString(R.string.ejecutar_piso_objeto_hacer)
+            }
+            fallarPreparacion(Mensaje(getString(R.string.ejecutar_piso_objeto_titulo), detalleObj))
         } else if (informe.estadoArranque == ObstaculosNativa.APR_ESTADO_RECHAZA_SIN_TOF) {
             pisoFijoRuta = false
             val detalle = informe.mensajeEstado.ifEmpty { getString(R.string.ejecutar_piso_sin_tof_hacer) }
-            fallarPreparacion(Mensaje(getString(R.string.ejecutar_piso_variado), detalle))
+            fallarPreparacion(Mensaje(getString(R.string.ejecutar_piso_sin_tof_titulo), detalle))
         } else {
             pisoFijoRuta = true
             fase = Fase.CONFIRMAR

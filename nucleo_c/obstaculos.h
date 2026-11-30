@@ -295,6 +295,11 @@ typedef struct {
     int cuadros;                                     /* cuántos cuadros se sumaron */
     int ancho, alto;                                 /* tamaño de los cuadros (todos iguales) */
     int fila_minima;                                 /* primera fila de la zona de avance */
+    int tof_muestras;                                /* muestras del láser recibidas durante aprenderPiso */
+    int tof_validas;                                 /* muestras frescas y válidas durante aprenderPiso */
+    int tof_min_valido_mm;                           /* menor lectura válida (mm) observada en la ventana (0 = ninguna) */
+    int tof_max_valido_mm;                           /* mayor lectura válida (mm) observada en la ventana (0 = ninguna) */
+    int tof_hubo_cerca;                              /* 1 si alguna muestra válida fresca quedó por debajo de OBS_APRENDER_TOF_LIBRE_MM */
 } AcumuladorPiso;
 
 /* Umbral mínimo de distancia libre del láser (VL53L0X, ToF) en mm para permitir iniciar una ruta
@@ -305,6 +310,9 @@ typedef struct {
 /* Antigüedad máxima (ms) de la lectura del láser para considerarla fresca al evaluar el piso
  * (mismo criterio de frescura que el navegador). */
 #define OBS_APRENDER_TOF_FRESCO_MS  400
+
+/* Mínimo de lecturas frescas y válidas en la ventana (~1 s) de aprenderPiso para tolerar flicker aislado. */
+#define OBS_APRENDER_TOF_MIN_VALIDAS 3
 
 /* Decisión de arranque al terminar de aprender el piso (InformePiso.estado_arranque). */
 #define OBS_APRENDER_OK                0   /* piso limpio: aprendido normalmente */
@@ -345,6 +353,9 @@ void obstaculos_aprender_iniciar(AcumuladorPiso *acumulador);
 
 /* Suma un cuadro. Devuelve OBS_OK o un error (tamaño raro, configuración mala, o tamaño distinto al de los cuadros anteriores). */
 int obstaculos_aprender_cuadro(AcumuladorPiso *acumulador, const ConfigObstaculos *config, const unsigned char *rgb, int ancho, int alto);
+
+/* Registra una muestra del láser (ToF) durante la ventana de aprenderPiso para filtrar lecturas inválidas esporádicas y memorizar cualquier objeto cercano < 600 mm. */
+void obstaculos_aprender_tof(AcumuladorPiso *acumulador, const LecturaTofPiso *tof);
 
 /* Agrupa lo acumulado, deja el modelo del piso con esos colores y llena el informe. Si la imagen supera el 5 % de
  * celdas descartadas (o resulta muy variada), consulta `tof` (si no es NULL) como segunda opinión:

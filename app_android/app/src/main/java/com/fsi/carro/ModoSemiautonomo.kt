@@ -205,7 +205,11 @@ class ModoSemiautonomo(
         NavegadorNativa.ponerAutoridadLaser(if (logica.autoridadLaser) 1 else 0)
         Log.i("SENS_DIAG", "ruta: giroscopio=${logica.giroscopioActivo} sensor_distancia=${logica.laserActivo}")
         logica.alGiro = { codigo, _, real, ms, ant -> NavegadorNativa.aporteGiro(codigo, real, ms, ant, SystemClock.elapsedRealtime()) }
-        logica.alSens = { angulo, mm, banderas -> NavegadorNativa.aporteSens(mm, banderas and 2 != 0, banderas and 4 != 0, angulo, SystemClock.elapsedRealtime(), banderas and 1 != 0 && banderas and 8 == 0) }
+        logica.alSens = { angulo, mm, banderas ->
+            val ahoraSens = SystemClock.elapsedRealtime()
+            NavegadorNativa.ponerGiroFwOcupado(banderas and 16 != 0, ahoraSens)
+            NavegadorNativa.aporteSens(mm, banderas and 2 != 0, banderas and 4 != 0, angulo, ahoraSens, banderas and 1 != 0 && banderas and 8 == 0)
+        }
         logica.alImu = { angulo -> NavegadorNativa.aporteImu(angulo, SystemClock.elapsedRealtime()) }
         logica.alTofParo = { mm ->
             CajaNegra.linea("EV TOF_PARO mm=$mm")
@@ -251,7 +255,7 @@ class ModoSemiautonomo(
                 "detector_objetos=${fuente?.modelo != null}",
             "config_vision=${fuente?.cuadroTomado?.config?.joinToString(",") ?: ""}",
             "camara_stats=${fuente?.textoCamaraCarro ?: ""}",
-            "aprender_piso=estado:${fuente?.informePiso?.estadoArranque ?: -1} desc_pct:${fuente?.informePiso?.descartadoPct ?: -1} tof_cm:${fuente?.informePiso?.tofCm ?: 0} msg:${fuente?.informePiso?.mensajeEstado ?: ""}",
+            "aprender_piso=estado:${fuente?.informePiso?.estadoArranque ?: -1} desc_pct:${fuente?.informePiso?.descartadoPct ?: -1} tof_cm:${fuente?.informePiso?.tofCm ?: 0} ${fuente?.tofVentanaResumen ?: ""} msg:${fuente?.informePiso?.mensajeEstado ?: ""}",
             "telefono=${android.os.Build.MODEL} android=${android.os.Build.VERSION.RELEASE}"))
         ObstaculosNativa.telemetriaActiva(fuente != null)
         mensaje = ""

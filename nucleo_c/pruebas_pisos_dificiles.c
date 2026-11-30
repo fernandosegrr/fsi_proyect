@@ -786,6 +786,42 @@ static void pruebas_aprender_sombras_tof(void)
     caso("objeto a 435 mm (< 600 mm) aunque la camara no descarte > 5 %: el laser rechaza con 44 cm",
          codigo == OBS_OK && inf.estado_arranque == OBS_APRENDER_RECHAZA_OBJETO && inf.tof_cm == 44 &&
          strcmp(inf.mensaje_estado, "Tienes un objeto a 44 cm, muévelo") == 0);
+
+    /* 7. Ventana de ToF durante aprenderPiso (30-nov): tolera flicker aislado, mantiene rechazo ante sol sostenido y memoriza objetos cercanos. */
+    {
+        AcumuladorPiso ac_v = ac_sombra;
+        LecturaTofPiso m_ok = { 1, 1, 1, 950, 80 };
+        LecturaTofPiso m_inv = { 1, 1, 0, 1800, 80 };
+        LecturaTofPiso m_cerca = { 1, 1, 1, 450, 80 };
+        int j;
+
+        /* 7a. 4 lecturas validas >= 600 mm y la ultima sin eco: confirma libre usando el minimo de la ventana. */
+        for (j = 0; j < 4; j++) obstaculos_aprender_tof(&ac_v, &m_ok);
+        for (j = 0; j < 3; j++) obstaculos_aprender_tof(&ac_v, &m_inv);
+        obstaculos_modelo_iniciar(&mod);
+        codigo = obstaculos_aprender_terminar_con_tof(&ac_v, &cfg, &m_inv, &mod, &inf);
+        caso("ventana ToF con flicker aislado (4 validas 950 mm, ultima sin eco): acepta arranque",
+             codigo == OBS_OK && inf.estado_arranque == OBS_APRENDER_OK_SOMBRAS_TOF && inf.tof_cm == 95);
+
+        /* 7b. Solo 2 validas (< OBS_APRENDER_TOF_MIN_VALIDAS = 3) en 10 muestras: rechazo honesto por sol/sin lectura. */
+        ac_v = ac_sombra;
+        for (j = 0; j < 2; j++) obstaculos_aprender_tof(&ac_v, &m_ok);
+        for (j = 0; j < 8; j++) obstaculos_aprender_tof(&ac_v, &m_inv);
+        obstaculos_modelo_iniciar(&mod);
+        codigo = obstaculos_aprender_terminar_con_tof(&ac_v, &cfg, &m_inv, &mod, &inf);
+        caso("ventana ToF con invalidas sostenidas (2/10): rechaza SIN_TOF mencionando sol/sombra",
+             codigo == OBS_OK && inf.estado_arranque == OBS_APRENDER_RECHAZA_SIN_TOF &&
+             strstr(inf.mensaje_estado, "sol") != NULL && strstr(inf.mensaje_estado, "Hay algo frente") == NULL);
+
+        /* 7c. Un eco cercano < 600 mm durante la ventana aunque el ultimo sea libre o sin eco: rechaza por objeto. */
+        ac_v = ac_sombra;
+        obstaculos_aprender_tof(&ac_v, &m_cerca);
+        for (j = 0; j < 5; j++) obstaculos_aprender_tof(&ac_v, &m_ok);
+        obstaculos_modelo_iniciar(&mod);
+        codigo = obstaculos_aprender_terminar_con_tof(&ac_v, &cfg, &m_ok, &mod, &inf);
+        caso("ventana ToF con eco cercano (450 mm) seguido de 950 mm: SIEMPRE rechaza como objeto a 45 cm",
+             codigo == OBS_OK && inf.estado_arranque == OBS_APRENDER_RECHAZA_OBJETO && inf.tof_cm == 45);
+    }
 }
 
 int main(void)

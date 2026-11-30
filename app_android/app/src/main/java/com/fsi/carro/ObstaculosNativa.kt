@@ -154,6 +154,9 @@ object ObstaculosNativa {
 
     external fun aprenderPisoIniciar()
 
+    /** Registra una muestra del láser (ToF) durante aprenderPiso (~1 s) para tolerar lecturas inválidas aisladas. Solo desde el hilo de la cámara. */
+    external fun aprenderPisoMuestraTof(tofDisponible: Int, tofVivo: Int, tofValido: Int, tofMm: Int, tofEdadMs: Int)
+
     /** Termina de aprender el piso con lo acumulado y deja ese modelo (23 enteros, posiciones APR_*). Solo desde el hilo de la cámara. */
     external fun aprenderPisoTerminar(config: IntArray): IntArray
 

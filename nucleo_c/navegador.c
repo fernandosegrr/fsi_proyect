@@ -398,6 +398,9 @@ static void sumar_desplazamiento_giro(Navegador *nav, int lado, int grados, int 
 {
     int dx = 0, dy = 0;
 
+    if (grados <= 0) {
+        return;
+    }
     cal_desplazamiento_giro(&nav->cal, lado, grados, rumbo_inicial, &dx, &dy, NULL, NULL);
     nav->x_mm += dx;
     nav->y_mm += dy;
@@ -644,6 +647,8 @@ static void cambiar_comando(Navegador *nav, ComandoNav nuevo)
         nav->giro_fw = 0;                /* el giro por ángulo (si había) ya se cerró en registrar_fin_comando */
         nav->giro_fw_estado = 0;
         nav->giro_fw_pedir = 0;
+        nav->giro_fw_reintento_pendiente = 0;
+        nav->giro_fw_ocupado_reintentos = 0;
         nav->giro_fw_consultando = 0;
         nav->giro_fw_consulta_pedir = 0;
         nav->giro_visual_x10 = 0;        /* un comando nuevo empieza a medir desde cero */
@@ -729,6 +734,7 @@ static void diag_escribir(Navegador *nav, const char *formato, ...);   /* se def
 /* Pasa a ERROR. `causa` dice qué pasó en concreto (NAV_CAUSA_*; ver navegador_texto_error). */
 static void ir_a_error_causa(Navegador *nav, MotivoErrorNav motivo, int causa)
 {
+    nav->esq_en_giro = 0;
     /* Con «pedir ayuda» activo, no poder esquivar no es un ERROR: se queda quieto y pide que el usuario tome el control. */
     if (nav->pedir_ayuda && (motivo == NAV_MOTIVO_LADOS_BLOQUEADOS || motivo == NAV_MOTIVO_MAX_ESQUIVADAS || motivo == NAV_MOTIVO_ESQUIVANDO)) {
         nav->estado = NAV_AYUDA;
@@ -1022,13 +1028,22 @@ static void giro_fw_empezar(Navegador *nav, ComandoNav nuevo)
     }
     nav->giro_fw = 1;
     nav->giro_fw_estado = 0;
-    nav->giro_fw_pedir = 1;
+    nav->giro_fw_ocupado_reintentos = 0;
+    nav->giro_fw_reintento_pendiente = 0;
     nav->giro_fw_grados = (nuevo == NAV_CMD_RIGHT) ? nav->cmd_pedido : -nav->cmd_pedido;
     nav->giro_fw_real_x10 = 0;
     nav->giro_fw_ms = 0;
     nav->giro_fw_t_ms = nav->t_ultimo_ms;
     nav->giro_fw_consultando = 0;
     nav->giro_fw_consulta_pedir = 0;
+    if (nav->giro_fw_ocupado && (uint32_t)(nav->t_ultimo_ms - nav->giro_fw_ocupado_t_ms) <= (uint32_t)NAV_TOF_FRESCO_MS) {
+        nav->giro_fw_pedir = 0;
+        nav->giro_fw_reintento_pendiente = 1;
+        nav->giro_fw_reintento_ms = nav->t_ultimo_ms;
+        diag_escribir(nav, "SENS_DIAG giro espera_desocupar objetivo=%d origen=%s t_ms=%lu", nav->giro_fw_grados, nombre_origen(nav->cmd_origen), (unsigned long)nav->t_ultimo_ms);
+        return;
+    }
+    nav->giro_fw_pedir = 1;
     nav->giro_fw_ang_ini_ok = nav->sens_angulo_ok && (uint32_t)(nav->t_ultimo_ms - nav->sens_angulo_t_ms) <= (uint32_t)NAV_TOF_FRESCO_MS;   /* el ángulo del giroscopio justo antes del giro */
     nav->giro_fw_ang_ini_x10 = nav->sens_angulo_x10;
     diag_escribir(nav, "SENS_DIAG giro pide=GIRAR objetivo=%d origen=%s t_ms=%lu", nav->giro_fw_grados, nombre_origen(nav->cmd_origen), (unsigned long)nav->t_ultimo_ms);
@@ -1117,6 +1132,21 @@ static void giro_fw_vigilar(Navegador *nav, uint32_t ahora_ms)
     uint32_t espera_max = (uint32_t)(NAV_GIRO_FW_BASE_MS + NAV_GIRO_FW_POR_GRADO_MS * grados + NAV_GIRO_FW_ESPERA_EXTRA_MS);
 
     if (!nav->giro_fw || nav->giro_fw_estado != 0) {
+        return;
+    }
+    if (nav->giro_fw_reintento_pendiente) {
+        int ocupado_fresco = nav->giro_fw_ocupado && (uint32_t)(ahora_ms - nav->giro_fw_ocupado_t_ms) <= (uint32_t)NAV_TOF_FRESCO_MS;
+
+        if ((!ocupado_fresco && (int32_t)(ahora_ms - nav->giro_fw_reintento_ms) >= 0) ||
+            (uint32_t)(ahora_ms - nav->giro_fw_t_ms) >= 850u) {
+            nav->giro_fw_reintento_pendiente = 0;
+            nav->giro_fw_pedir = 1;
+            nav->giro_fw_t_ms = ahora_ms;
+            nav->giro_fw_ang_ini_ok = nav->sens_angulo_ok && (uint32_t)(ahora_ms - nav->sens_angulo_t_ms) <= (uint32_t)NAV_TOF_FRESCO_MS;
+            nav->giro_fw_ang_ini_x10 = nav->sens_angulo_x10;
+            diag_escribir(nav, "SENS_DIAG giro pide=GIRAR reintento=%d objetivo=%d t_ms=%lu",
+                          nav->giro_fw_ocupado_reintentos, nav->giro_fw_grados, (unsigned long)ahora_ms);
+        }
         return;
     }
     if (!nav->giro_fw_consultando) {
@@ -2234,6 +2264,10 @@ int navegador_comenzar(Navegador *nav, uint32_t ahora_ms)
 
         nav->giro_fw_caido = nav->giro_fw = nav->giro_fw_estado = nav->giro_fw_pedir = 0;   /* por ruta: el giroscopio vuelve a intentarse y los contadores parten de cero */
         nav->giro_fw_fallos = 0;
+        nav->giro_fw_reintento_pendiente = nav->giro_fw_ocupado_reintentos = 0;
+        nav->giro_fw_timeouts_seguidos = nav->giro_fw_atascado = 0;
+        nav->tof_sin_fresco_desde_ms = 0;
+        nav->esq_en_giro = 0;
         nav->esquivadas_obstaculo = 0;
         nav->fin_delante_mm = 0;
         nav->n_giros_angulo = nav->n_giros_tiempo = 0;
@@ -2374,7 +2408,7 @@ static int laser_tras_el_destino(const Navegador *nav, int mm)
 static void registrar_cuadro(Navegador *nav, uint32_t ahora_ms, const ResultadoObstaculos *obs)
 {
     int z, bloqueado = 0, inmediato = 0, cerc3_chico = 0, causa_normal = 0, firma = 0, otra_causa = 0;
-    int solo_laser = nav->autoridad_laser && tof_fresco(nav, ahora_ms);
+    int solo_laser = nav->autoridad_laser;
     int autoridad = tof_fresco(nav, ahora_ms) && nav->tof_valida && nav->tof_mm > 0;
     int laser_cerca = (autoridad && nav->tof_mm <= OBSTACULO_LASER_MM && !laser_tras_el_destino(nav, nav->tof_mm)) || nav->tof_paro_activo;
     int solo_central[OBS_ZONAS] = { 0, 0, 0 };
@@ -2945,6 +2979,7 @@ static void entrar_detenido(Navegador *nav, uint32_t ahora_ms)
 {
     int z;
 
+    nav->esq_en_giro = 0;
     nav->coinc_detenido = 0;   /* V2: los cuadros con coincidencia se cuentan desde que se detiene */
     nav->esquive_decidido = 0;
     {   /* (revisión) Si lo que frena es una coincidencia de UN solo cuadro (banda más cercana: se frena al primero), esquivar sin láser pide un cuadro más: el total
@@ -3207,6 +3242,7 @@ static void reinc_cambiar_fase(Navegador *nav, int fase, uint32_t ahora_ms)
 static void entrar_reincorporando(Navegador *nav, uint32_t ahora_ms)
 {
     nav->estado = NAV_REINCORPORANDO;
+    nav->esq_en_giro = 0;
     nav->frames_bloqueado = 0;   /* hacen falta cuadros nuevos para volver a detenerse */
     nav->bloqueo_inmediato = 0;
     nav->bloqueo_cerc3 = 0;
@@ -4167,11 +4203,12 @@ static void cerrar_giro_interrumpido(Navegador *nav, uint32_t ahora_ms)
                                                                nav->giro_fw_ang_ini_x10 - nav->sens_angulo_x10;
         while (medido < -1800) medido += 3600;
         while (medido > 1800) medido -= 3600;
-        if (medido >= 0) {
-            nav->giro_fw_real_x10 = medido;
-            nav->giro_fw_estado = 1;
-            calcular_pose(nav);
-        }
+        nav->giro_fw_real_x10 = medido;
+        nav->giro_fw_estado = 1;
+        calcular_pose(nav);
+    }
+    if (nav->esq_en_giro) {
+        esq_terminar_giro(nav, ahora_ms);
     }
 }
 
@@ -4936,7 +4973,7 @@ static ComandoNav reinc_abortar_entrada(Navegador *nav, uint32_t ahora_ms)
 static ComandoNav tick_reincorporando(Navegador *nav, uint32_t ahora_ms)
 {
     int fase = nav->reinc_fase, siguiente, giro;
-    int solo_laser = nav->autoridad_laser && tof_fresco(nav, ahora_ms);
+    int solo_laser = nav->autoridad_laser;
     int z, borde_visible = 0;
     if (!solo_laser) {
         for (z = 0; z < OBS_ZONAS; z++) {
@@ -5107,6 +5144,23 @@ static ComandoNav tick_reincorporando(Navegador *nav, uint32_t ahora_ms)
                 diag_escribir(nav, "REINC_DIAG correccion n=%d etapa=%d error_mm=%ld planeado=(%d,%d) estimado=(%d,%d,%d): vuelve a planear", nav->reinc_correcciones, etapa + 1, error,
                               nav->reinc_plan_x_mm[etapa], nav->reinc_plan_y_mm[etapa], nav->x_mm, nav->y_mm, nav->rumbo_grados);
                 return NAV_CMD_STOP;
+            }
+            if (fase == NAV_RF_PAUSA1 && nav->reinc_giro1 != 0 && !nav->sin_red_seguridad) {
+                int rumbo_obj1 = normalizar_grados(nav->reinc_antes_rumbo + nav->reinc_giro1);
+                int err_rumbo = valor_absoluto_int(giro_minimo(nav->rumbo_grados, rumbo_obj1));
+
+                if (err_rumbo > NAV_PLAN_ERROR_RUMBO) {
+                    if (nav->reinc_correcciones >= NAV_PLAN_CORRECCIONES) {
+                        diag_escribir(nav, "REINC_DIAG rumbo_desviado_agotado error=%d rumbo=%d obj=%d: se pide ayuda",
+                                      err_rumbo, nav->rumbo_grados, rumbo_obj1);
+                        ir_a_error_causa(nav, NAV_MOTIVO_ESQUIVANDO, NAV_CAUSA_CORRECCIONES);
+                        return NAV_CMD_STOP;
+                    }
+                    reinc_replanear(nav, ahora_ms);
+                    diag_escribir(nav, "REINC_DIAG correccion_giro1 n=%d err_rumbo=%d rumbo=%d obj=%d: vuelve a planear",
+                                  nav->reinc_correcciones, err_rumbo, nav->rumbo_grados, rumbo_obj1);
+                    return NAV_CMD_STOP;
+                }
             }
         }
         if (fase == NAV_RF_PAUSA1 && nav->obstaculo_pendiente && !nav->reinc_pasar_primero) {
@@ -5654,16 +5708,43 @@ int navegador_giro_fw_en_curso(const Navegador *nav)
     return nav != NULL && nav->giro_fw && nav->giro_fw_estado == 0;
 }
 
+void navegador_poner_giro_fw_ocupado(Navegador *nav, int ocupado, uint32_t ahora_ms)
+{
+    if (nav == NULL) {
+        return;
+    }
+    nav->giro_fw_ocupado = ocupado ? 1 : 0;
+    nav->giro_fw_ocupado_t_ms = ahora_ms;
+}
+
 void navegador_aporte_giro(Navegador *nav, int codigo, int real_x10_fw, int ms, int ant, uint32_t ahora_ms)
 {
     int real_x10;
 
-    (void)ahora_ms;
     if (nav == NULL) {
         return;
     }
     if (!nav->giro_fw || nav->giro_fw_estado != 0 || (nav->cmd_actual != NAV_CMD_LEFT && nav->cmd_actual != NAV_CMD_RIGHT)) {
         diag_escribir(nav, "SENS_DIAG giro respuesta_ignorada codigo=%d real_x10=%d (no hay un giro por angulo esperando)", codigo, real_x10_fw);
+        return;
+    }
+    if (codigo == NAV_GIRO_ERROR_OCUPADO) {
+        nav->giro_fw_ocupado_reintentos++;
+        if (nav->giro_fw_ocupado_reintentos <= 2) {
+            nav->giro_fw_reintento_pendiente = 1;
+            nav->giro_fw_reintento_ms = ahora_ms + NAV_PAUSA_ASENTAR_MS;
+            nav->giro_fw_consultando = 0;
+            nav->giro_fw_consulta_pedir = 0;
+            diag_escribir(nav, "SENS_DIAG giro ocupado reintento=%d: espera %d ms y reintenta GIRAR sin caer a tiempo",
+                          nav->giro_fw_ocupado_reintentos, NAV_PAUSA_ASENTAR_MS);
+            return;
+        }
+        nav->giro_fw_real_x10 = 0;
+        nav->giro_fw_ms = ms;
+        nav->giro_fw_ant = ant;
+        nav->giro_fw_estado = 1;
+        nav->giro_fw_atascado = 1;
+        diag_escribir(nav, "AYUDA_DIAG giro_ocupado_repetido intentos=%d: se detiene y pide ayuda", nav->giro_fw_ocupado_reintentos);
         return;
     }
     if (codigo == NAV_GIRO_ERROR_SIN_DATOS) {
@@ -5678,9 +5759,21 @@ void navegador_aporte_giro(Navegador *nav, int codigo, int real_x10_fw, int ms, 
     nav->giro_fw_estado = 1;
     if (codigo == NAV_GIRO_OK) {
         nav->giro_fw_fallos = 0;
+        nav->giro_fw_timeouts_seguidos = 0;
     } else {
         nav->giro_fw_caido = 1;   /* V2: el siguiente giro se reintenta por ángulo si SENS dice que el giroscopio está listo (hasta NAV_GIRO_FW_FALLOS_MAX fallos) */
         nav->giro_fw_fallos++;
+        if (codigo == NAV_GIRO_TIMEOUT) {
+            int atascado;
+
+            nav->giro_fw_timeouts_seguidos++;
+            atascado = (real_x10 <= 0) || (nav->cmd_pedido >= 20 && (long)real_x10 * 100L < (long)nav->cmd_pedido * 10L * NAV_GIRO_ATASCO_PCT);
+            if (atascado || (nav->pedir_ayuda && nav->giro_fw_timeouts_seguidos >= NAV_GIRO_TIMEOUTS_MAX)) {
+                nav->giro_fw_atascado = 1;
+                diag_escribir(nav, "AYUDA_DIAG giro_atascado timeouts=%d pedido=%d real_x10=%d: se detiene y pide ayuda",
+                              nav->giro_fw_timeouts_seguidos, nav->cmd_pedido, real_x10);
+            }
+        }
         diag_escribir(nav, "SENS_DIAG giro aviso=%s real_x10=%d objetivo=%d: se usa el angulo real informado y los giros que siguen van por tiempo",
                       (codigo == NAV_GIRO_TIMEOUT) ? "GIRO_TIMEOUT" : "GIRO_ERROR", real_x10, nav->cmd_pedido);
     }
@@ -5852,6 +5945,10 @@ int navegador_ayuda_continuar(Navegador *nav, uint32_t ahora_ms)
     nav->pasar_s_mm = -1;
     nav->pasar_sin_avance = 0;
     nav->esquive_decidido = 0;
+    nav->esq_en_giro = 0;
+    nav->giro_fw_timeouts_seguidos = 0;
+    nav->giro_fw_atascado = 0;
+    nav->tof_sin_fresco_desde_ms = 0;
     vistazo_terminar(nav, ahora_ms);
     nav->error_causa = NAV_CAUSA_NINGUNA;
     nav->desde_ayuda = 1;
@@ -5935,6 +6032,17 @@ ComandoNav navegador_tick(Navegador *nav, uint32_t ahora_ms, const ResultadoObst
 
     giro_fw_vigilar(nav, ahora_ms);   /* un giro por ángulo sin respuesta cae al método por tiempo */
 
+    if (nav->giro_fw_atascado &&
+        (nav->estado == NAV_SIGUIENDO || nav->estado == NAV_DETENIDO_OBSTACULO || nav->estado == NAV_ESQUIVANDO || nav->estado == NAV_REINCORPORANDO)) {
+        nav->giro_fw_atascado = 0;
+        if (nav->esq_en_giro) {
+            esq_terminar_giro(nav, ahora_ms);
+        }
+        cambiar_comando(nav, NAV_CMD_STOP);
+        ir_a_error_causa(nav, NAV_MOTIVO_ESQUIVANDO, NAV_CAUSA_GIRO_ATASCADO);
+        return NAV_CMD_STOP;
+    }
+
     /* V2: la ruta cuenta con el detector de objetos y lleva NAV_MODELO_CAIDO_MS sin un resultado vigente: se detiene y pide ayuda (causa 17). */
     if (nav->modelo_requerido && nav->modelo_visto && !nav->modelo_vigente &&
         (nav->estado == NAV_SIGUIENDO || nav->estado == NAV_DETENIDO_OBSTACULO || nav->estado == NAV_ESQUIVANDO || nav->estado == NAV_REINCORPORANDO) &&
@@ -5955,6 +6063,27 @@ ComandoNav navegador_tick(Navegador *nav, uint32_t ahora_ms, const ResultadoObst
         ir_a_error_causa(nav, NAV_MOTIVO_ESQUIVANDO, NAV_CAUSA_SIN_LASER);   /* con «pedir ayuda»: AYUDA con su causa; sin ella, ERROR */
         nav->tof_caido_desde_ms = ahora_ms;   /* (revisión) se fija al disparar: con el láser aún muerto, al continuar desde la ayuda el primer tick vuelve a pedir ayuda */
         return NAV_CMD_STOP;
+    }
+
+    /* B3 (30-nov): con autoridad_laser encendida, si el ToF pierde frescura en marcha NO se maniobra guiado solo por visión; se detiene seguro y avisa si persiste. */
+    if (nav->usa_tof && nav->autoridad_laser && nav->laser_caido_para && nav->tof_visto_vivo &&
+        (nav->estado == NAV_SIGUIENDO || nav->estado == NAV_DETENIDO_OBSTACULO || nav->estado == NAV_ESQUIVANDO || nav->estado == NAV_REINCORPORANDO)) {
+        if (tof_fresco(nav, ahora_ms)) {
+            nav->tof_sin_fresco_desde_ms = 0;
+        } else {
+            if (nav->tof_sin_fresco_desde_ms == 0) {
+                nav->tof_sin_fresco_desde_ms = ahora_ms ? ahora_ms : 1;
+                diag_escribir(nav, "SENS_DIAG sin_tof_fresco: detiene marcha (no maniobra solo por vision)");
+            }
+            cambiar_comando(nav, NAV_CMD_STOP);
+            if ((uint32_t)(ahora_ms - nav->tof_sin_fresco_desde_ms) > (uint32_t)NAV_TOF_CAIDO_MS &&
+                (uint32_t)(ahora_ms - nav->tof_sin_fresco_desde_ms) < 0x80000000u) {
+                diag_escribir(nav, "AYUDA_DIAG sin_tof_fresco ms=%lu: se detiene y pide ayuda", (unsigned long)(uint32_t)(ahora_ms - nav->tof_sin_fresco_desde_ms));
+                ir_a_error_causa(nav, NAV_MOTIVO_ESQUIVANDO, NAV_CAUSA_SIN_LASER);
+                nav->tof_sin_fresco_desde_ms = ahora_ms;
+            }
+            return NAV_CMD_STOP;
+        }
     }
 
     if (nav->estado == NAV_ERROR || nav->estado == NAV_AYUDA || nav->estado == NAV_ESPERANDO) {
@@ -6075,6 +6204,10 @@ int navegador_texto_error(const Navegador *nav, char *texto, int capacidad)
         break;
     case NAV_CAUSA_SIN_LASER:
         n = snprintf(texto, (size_t)capacidad, "el láser dejó de responder a mitad de la ruta: sin él no hay un sensor fiable que confirme el frente");
+        break;
+    case NAV_CAUSA_GIRO_ATASCADO:
+        n = snprintf(texto, (size_t)capacidad, "el giro por ángulo se trabó o agotó el tiempo (%d tiempos agotados seguidos): se detuvo por seguridad",
+                     nav->giro_fw_timeouts_seguidos > 0 ? nav->giro_fw_timeouts_seguidos : 1);
         break;
     case NAV_CAUSA_GIRO_BLOQUEADO:
         n = snprintf(texto, (size_t)capacidad, "el láser vio algo dentro del arco del giro (una pared o un objeto pegado al costado): el carro dejó de girar");

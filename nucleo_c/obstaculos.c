@@ -1430,6 +1430,27 @@ static int tof_es_fresco_y_valido(const LecturaTofPiso *tof)
            tof->distancia_mm > 0 && tof->edad_ms <= (unsigned int)OBS_APRENDER_TOF_FRESCO_MS;
 }
 
+void obstaculos_aprender_tof(AcumuladorPiso *acumulador, const LecturaTofPiso *tof)
+{
+    if (acumulador == NULL || tof == NULL) {
+        return;
+    }
+    acumulador->tof_muestras++;
+    if (!tof_es_fresco_y_valido(tof)) {
+        return;
+    }
+    acumulador->tof_validas++;
+    if (acumulador->tof_min_valido_mm == 0 || tof->distancia_mm < acumulador->tof_min_valido_mm) {
+        acumulador->tof_min_valido_mm = tof->distancia_mm;
+    }
+    if (tof->distancia_mm > acumulador->tof_max_valido_mm) {
+        acumulador->tof_max_valido_mm = tof->distancia_mm;
+    }
+    if (tof->distancia_mm < OBS_APRENDER_TOF_LIBRE_MM) {
+        acumulador->tof_hubo_cerca = 1;
+    }
+}
+
 static int mm_a_cm_redondeado(int mm)
 {
     int cm = (mm + 5) / 10;
@@ -1624,34 +1645,66 @@ int obstaculos_aprender_terminar_con_tof(const AcumuladorPiso *acumulador, const
     descartado_pct = intrusos * 100 / n;
     rechaza_vision = (descartado_pct > 5 || filtrados.grupos >= OBS_MAX_GRUPOS || filtrados.grupos == 0) ? 1 : 0;
 
-    if (tof_es_fresco_y_valido(tof) && tof->distancia_mm < OBS_APRENDER_TOF_LIBRE_MM) {
-        int cm = mm_a_cm_redondeado(tof->distancia_mm);
+    {
+        int hay_objeto_cerca = 0;
+        int mm_objeto = 0;
 
-        grupos = filtrados;
-        informe->estado_arranque = OBS_APRENDER_RECHAZA_OBJETO;
-        informe->tof_cm = cm;
-        snprintf(informe->mensaje_estado, sizeof informe->mensaje_estado,
-                 "Tienes un objeto a %d cm, muévelo", cm);
-    } else if (!rechaza_vision) {
-        grupos = filtrados;
-        informe->estado_arranque = OBS_APRENDER_OK;
-        informe->tof_cm = 0;
-        informe->mensaje_estado[0] = '\0';
-    } else if (tof_es_fresco_y_valido(tof)) {
-        int cm = mm_a_cm_redondeado(tof->distancia_mm);
+        if (tof_es_fresco_y_valido(tof) && tof->distancia_mm < OBS_APRENDER_TOF_LIBRE_MM) {
+            hay_objeto_cerca = 1;
+            mm_objeto = tof->distancia_mm;
+        }
+        if (acumulador->tof_hubo_cerca && acumulador->tof_min_valido_mm > 0 && acumulador->tof_min_valido_mm < OBS_APRENDER_TOF_LIBRE_MM) {
+            hay_objeto_cerca = 1;
+            if (mm_objeto == 0 || acumulador->tof_min_valido_mm < mm_objeto) {
+                mm_objeto = acumulador->tof_min_valido_mm;
+            }
+        }
+        if (hay_objeto_cerca) {
+            int cm = mm_a_cm_redondeado(mm_objeto);
 
-        refinar_grupos_sin_sombras(muestras, n, config, &grupos, &filtrados);
-        grupos = filtrados;
-        informe->estado_arranque = OBS_APRENDER_OK_SOMBRAS_TOF;
-        informe->tof_cm = cm;
-        snprintf(informe->mensaje_estado, sizeof informe->mensaje_estado,
-                 "Piso con sombras; el láser ve libre a %d cm; continuando con el láser como autoridad", cm);
-    } else {
-        grupos = filtrados;
-        informe->estado_arranque = OBS_APRENDER_RECHAZA_SIN_TOF;
-        informe->tof_cm = 0;
-        snprintf(informe->mensaje_estado, sizeof informe->mensaje_estado,
-                 "No se pudo confirmar el frente con el láser; despeja el frente y las sombras");
+            grupos = filtrados;
+            informe->estado_arranque = OBS_APRENDER_RECHAZA_OBJETO;
+            informe->tof_cm = cm;
+            snprintf(informe->mensaje_estado, sizeof informe->mensaje_estado,
+                     "Tienes un objeto a %d cm, muévelo", cm);
+        } else if (!rechaza_vision) {
+            grupos = filtrados;
+            informe->estado_arranque = OBS_APRENDER_OK;
+            informe->tof_cm = 0;
+            informe->mensaje_estado[0] = '\0';
+        } else {
+            int confirma_libre = 0;
+            int mm_libre = 0;
+
+            if (tof_es_fresco_y_valido(tof)) {
+                confirma_libre = 1;
+                mm_libre = tof->distancia_mm;
+                if (acumulador->tof_validas > 0 && acumulador->tof_min_valido_mm > 0 && acumulador->tof_min_valido_mm < mm_libre) {
+                    mm_libre = acumulador->tof_min_valido_mm;
+                }
+            } else if (acumulador->tof_muestras > 0 && acumulador->tof_validas >= OBS_APRENDER_TOF_MIN_VALIDAS &&
+                       acumulador->tof_min_valido_mm >= OBS_APRENDER_TOF_LIBRE_MM &&
+                       tof != NULL && tof->disponible && tof->vivo && tof->edad_ms <= (unsigned int)OBS_APRENDER_TOF_FRESCO_MS) {
+                confirma_libre = 1;
+                mm_libre = acumulador->tof_min_valido_mm;
+            }
+            if (confirma_libre) {
+                int cm = mm_a_cm_redondeado(mm_libre);
+
+                refinar_grupos_sin_sombras(muestras, n, config, &grupos, &filtrados);
+                grupos = filtrados;
+                informe->estado_arranque = OBS_APRENDER_OK_SOMBRAS_TOF;
+                informe->tof_cm = cm;
+                snprintf(informe->mensaje_estado, sizeof informe->mensaje_estado,
+                         "Piso con sombras; el láser ve libre a %d cm; continuando con el láser como autoridad", cm);
+            } else {
+                grupos = filtrados;
+                informe->estado_arranque = OBS_APRENDER_RECHAZA_SIN_TOF;
+                informe->tof_cm = 0;
+                snprintf(informe->mensaje_estado, sizeof informe->mensaje_estado,
+                         "No se pudo confirmar el frente con el láser (¿mucha luz del sol?). Prueba en la sombra o en interior.");
+            }
+        }
     }
 
     modelo_desde_grupos(modelo, &grupos);

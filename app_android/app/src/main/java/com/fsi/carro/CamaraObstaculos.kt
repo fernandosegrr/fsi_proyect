@@ -255,10 +255,23 @@ class CamaraObstaculos(
     @Volatile
     var proveedorTof: (() -> IntArray)? = null
 
+    @Volatile
+    var tofVentanaResumen = ""
+        private set
+    private var tofVentanaTotal = 0
+    private var tofVentanaValidas = 0
+    private var tofVentanaMinMm = 0
+    private var tofVentanaMaxMm = 0
+
     /** Pide aprender el piso: el carro debe estar QUIETO sobre el piso por el que va a pasar y sin objetos en la zona de abajo. */
     fun aprenderPiso() {
         errorAprender = ""
         informePiso = null
+        tofVentanaResumen = ""
+        tofVentanaTotal = 0
+        tofVentanaValidas = 0
+        tofVentanaMinMm = 0
+        tofVentanaMaxMm = 0
         pisoAprendidoMs = 0L // Un intento fallido no permite reutilizar el piso anterior.
         aprendiendoPiso = true
         pedirAprender = true
@@ -926,11 +939,27 @@ class CamaraObstaculos(
         val config = configActual()
         if (pedirAprender) {   // el aprendizaje empieza justo antes de este cuadro: así este cuadro ya se suma
             pedirAprender = false
+            tofVentanaTotal = 0
+            tofVentanaValidas = 0
+            tofVentanaMinMm = 0
+            tofVentanaMaxMm = 0
             ObstaculosNativa.aprenderPisoIniciar()
             aprendiendoHasta = SystemClock.elapsedRealtime() + APRENDER_PISO_MS
         }
         val resultado = if (celdas != null) ObstaculosNativa.analizarCeldasConfig(celdas, columnasCeldas, filasCeldas, config, avanzando(), SystemClock.elapsedRealtime())
             else ObstaculosNativa.analizarConfig(rgb, ancho, alto, config, avanzando(), SystemClock.elapsedRealtime())
+        if (aprendiendoHasta != 0L) {
+            val muestraTof = proveedorTof?.invoke()
+            if (muestraTof != null && muestraTof.size >= 5) {
+                ObstaculosNativa.aprenderPisoMuestraTof(muestraTof[0], muestraTof[1], muestraTof[2], muestraTof[3], muestraTof[4])
+                tofVentanaTotal++
+                if (muestraTof[0] == 1 && muestraTof[1] == 1 && muestraTof[2] == 1 && muestraTof[3] > 0 && muestraTof[4] <= 400) {
+                    tofVentanaValidas++
+                    if (tofVentanaMinMm == 0 || muestraTof[3] < tofVentanaMinMm) tofVentanaMinMm = muestraTof[3]
+                    if (muestraTof[3] > tofVentanaMaxMm) tofVentanaMaxMm = muestraTof[3]
+                }
+            }
+        }
         if (aprendiendoHasta != 0L && SystemClock.elapsedRealtime() >= aprendiendoHasta) {
             terminarDeAprenderPiso(config)
         }
@@ -1162,9 +1191,10 @@ class CamaraObstaculos(
         informePiso = informe
         val puedeArrancar = (estadoArranque == ObstaculosNativa.APR_ESTADO_OK || estadoArranque == ObstaculosNativa.APR_ESTADO_OK_SOMBRAS_TOF)
         pisoAprendidoMs = if (puedeArrancar) SystemClock.elapsedRealtime() else 0L
+        tofVentanaResumen = "tof_ventana=$tofVentanaValidas/$tofVentanaTotal min_mm=$tofVentanaMinMm max_mm=$tofVentanaMaxMm"
         Log.i(ETIQUETA, "piso| aprendido: grupos=$grupos brillo_medio=${informe.brilloMedio} muy_oscuro=${informe.muyOscuro} " +
             "muy_variado=${informe.muyVariado} descartado_pct=${informe.descartadoPct} cuadros=${informe.cuadros} " +
-            "estado_arranque=$estadoArranque tof_cm=$tofCm tof_raw=${tof?.joinToString(",") ?: "sin_proveedor"} mensaje=$mensajeEstado")
+            "estado_arranque=$estadoArranque tof_cm=$tofCm $tofVentanaResumen tof_raw=${tof?.joinToString(",") ?: "sin_proveedor"} mensaje=$mensajeEstado")
     }
 
     /** Copia los tres planos del cuadro a arreglos, reduce a ancho x alto y llena `rgb` (bytes) y `pixeles` (ARGB). */

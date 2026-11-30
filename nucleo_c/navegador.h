@@ -332,7 +332,11 @@ extern "C" {   /* permite usarlo desde C++ / JNI */
 #define NAV_GIRO_OK                  0
 #define NAV_GIRO_TIMEOUT             1    /* GIRO_TIMEOUT: se acabó el tiempo del firmware (informa el ángulo real) */
 #define NAV_GIRO_ERROR_CON_DATOS     2    /* GIRO_ERROR:abortado o sin_imu con el ángulo parcial */
-#define NAV_GIRO_ERROR_SIN_DATOS     3    /* GIRO_ERROR:sin_imu, ocupado o angulo: el giro no empezó */
+#define NAV_GIRO_ERROR_SIN_DATOS     3    /* GIRO_ERROR:sin_imu o angulo: el giro no empezó */
+#define NAV_GIRO_ERROR_OCUPADO       4    /* GIRO_ERROR:ocupado: el firmware seguía girando o asentando (esperar y reintentar) */
+#define NAV_GIRO_TIMEOUTS_MAX        2    /* GIRO_TIMEOUT seguidos sin un GIRO_OK entre medio: detener y pedir ayuda */
+#define NAV_GIRO_ATASCO_PCT         25    /* en un GIRO_TIMEOUT >= 20°, girar <= 0° o < 25 % se considera atasco severo */
+#define NAV_PLAN_ERROR_RUMBO        20    /* error máximo de rumbo tolerado tras NAV_RF_GIRO1 antes de avanzar hacia la línea */
 
 /* Diagnóstico: el navegador escribe líneas de texto (REINC_DIAG, ESQUIVE_DIAG, AYUDA_DIAG, TURN_DIAG y RUTA_DIAG) en una cola chica que la app lee con navegador_diag_siguiente()
  * y copia al log. Si la app no las lee, las más viejas se pierden (no pasa nada).
@@ -397,7 +401,8 @@ typedef enum {
 #define NAV_CAUSA_SIN_PERCEPCION        17   /* V2: la red neuronal dejó de dar resultados vigentes: no se puede confirmar nada por visión */
 #define NAV_CAUSA_GIRO_BLOQUEADO        18   /* V2 (revisión): el láser vio algo DENTRO del arco que barre el chasis al girar para rodear: el carro dejó de girar */
 #define NAV_CAUSA_SIN_LASER             19   /* V3: la ruta cuenta con el láser y este dejó de contestar NAV_TOF_CAIDO_MS a mitad de ruta: sin el sensor fiable no se sigue */
-#define NAV_CAUSAS                      20   /* cuántos códigos hay (para tablas) */
+#define NAV_CAUSA_GIRO_ATASCADO         20   /* 30-nov: el giro por ángulo se trabó o acumuló timeouts seguidos (giro imposible en el piso actual) */
+#define NAV_CAUSAS                      21   /* cuántos códigos hay (para tablas) */
 
 /* Fases de la maniobra de esquivar (campo `fase`). El camino normal es GIRAR → MIRAR → AVANZAR → VOLVER; si al mirar el frente sigue muy
  * cerca: MIRAR → RETROCEDER → ASENTAR → GIRAR (con ángulo extra) → MIRAR... hasta NAV_MAX_REINTENTOS. */
@@ -690,6 +695,14 @@ typedef struct {
     int      fin_delante_mm;         /* V2: al terminar, lo que el láser medía delante (0 = sin eco o sin dato): la app puede decir «hay algo a N cm del destino» */
     int      giro_fw_min;            /* V2: el menor giro que acepta el firmware (5; 2 con el giro fino, CAPS GMIN): con el giroscopio sano uno menor NO se hace por tiempo */
     int      giro_fw_fallos;         /* V2: giros por ángulo fallidos en esta ruta */
+    int      giro_fw_ocupado;            /* bit 16 de SENS: el firmware sigue girando o asentando */
+    uint32_t giro_fw_ocupado_t_ms;       /* hora del último SENS que informó estado de giro_ocupado */
+    int      giro_fw_reintento_pendiente;/* 1 = esperando a que el firmware desocupe para mandar GIRAR */
+    uint32_t giro_fw_reintento_ms;       /* hora mínima para reintentar GIRAR */
+    int      giro_fw_ocupado_reintentos; /* reintentos seguidos por GIRO_ERROR:ocupado en el giro actual */
+    int      giro_fw_timeouts_seguidos;  /* GIRO_TIMEOUT consecutivos sin un GIRO_OK entre medio */
+    int      giro_fw_atascado;           /* 1 = giro atascado o timeouts consecutivos: detener en tick */
+    uint32_t tof_sin_fresco_desde_ms;    /* 30-nov: desde cuándo falta ToF fresco con autoridad_laser */
     /* V2: rodeo medido (ver NAV_ESQ_HOLGURA_VOLVER_MM). */
     int      scan_ext_mm;            /* hasta dónde (mm desde la línea, hacia el lado del rodeo) midió el láser el obstáculo del frente durante el primer giro; 0 = no lo vio */
     int      scan_pared_mm;          /* distancia lateral (mm) a algo que está del lado del rodeo (una pared); 0 = nada */
@@ -893,6 +906,8 @@ void navegador_aporte_giro(Navegador *nav, int codigo, int real_x10_fw, int ms, 
 void navegador_aporte_sens(Navegador *nav, int mm, int tof_vivo, int tof_valida, int angulo_x10_fw, uint32_t ahora_ms);
 /* Igual, pero con el bit IMU lista de SENS: nunca integra un ángulo de IMU caída/calibrando. */
 void navegador_aporte_sens_imu(Navegador *nav, int mm, int tof_vivo, int tof_valida, int angulo_x10_fw, int imu_lista, uint32_t ahora_ms);
+/* Informa el bit 16 de SENS (giro_ocupado: el firmware sigue girando o asentando) para sincronizar GIRAR:. */
+void navegador_poner_giro_fw_ocupado(Navegador *nav, int ocupado, uint32_t ahora_ms);
 
 /* MENSAJE DE GIRO PERDIDO (J12): si pasa la espera máxima sin GIRO_OK ni GIRO_TIMEOUT, antes de repetir el giro por tiempo el navegador pide IMU? (navegador_tomar_consulta_imu devuelve 1 una vez
  * para que la app lo mande) y compara el ángulo que contesta (navegador_aporte_imu, en grados por 10, + izquierda) con el del inicio del giro: si ya giró al menos NAV_GIRO_FW_YA_GIRO_PCT % de lo pedido NO

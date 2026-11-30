@@ -635,7 +635,11 @@ class ControlLogica(
                         texto.startsWith("GIRO_TIMEOUT:") -> { codigo = NavegadorNativa.GIRO_TIMEOUT; numeros = texto.substring(13).split(":") }
                         else -> {
                             val resto = texto.substring(11).split(":")   // motivo[:objetivo:real:ms]
-                            codigo = if (resto.size >= 4) NavegadorNativa.GIRO_ERROR_CON_DATOS else NavegadorNativa.GIRO_ERROR_SIN_DATOS
+                            codigo = when {
+                                resto.size >= 4 -> NavegadorNativa.GIRO_ERROR_CON_DATOS
+                                resto.firstOrNull() == "ocupado" -> NavegadorNativa.GIRO_ERROR_OCUPADO
+                                else -> NavegadorNativa.GIRO_ERROR_SIN_DATOS
+                            }
                             numeros = if (resto.size >= 4) resto.drop(1) else emptyList()
                         }
                     }

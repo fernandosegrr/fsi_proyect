@@ -561,6 +561,27 @@ Java_com_fsi_carro_ObstaculosNativa_aprenderPisoIniciar(JNIEnv *env, jobject obj
     aprendiendo_piso = 1;
 }
 
+/* Registra una muestra del láser (ToF) durante la ventana de aprenderPiso (solo desde el hilo de la cámara). */
+JNIEXPORT void JNICALL
+Java_com_fsi_carro_ObstaculosNativa_aprenderPisoMuestraTof(JNIEnv *env, jobject objeto,
+                                                          jint tofDisponible, jint tofVivo, jint tofValido,
+                                                          jint tofMm, jint tofEdadMs)
+{
+    LecturaTofPiso tof;
+
+    (void)env;
+    (void)objeto;
+    if (!aprendiendo_piso) {
+        return;
+    }
+    tof.disponible = (int)tofDisponible;
+    tof.vivo = (int)tofVivo;
+    tof.valido = (int)tofValido;
+    tof.distancia_mm = (int)tofMm;
+    tof.edad_ms = (tofEdadMs < 0) ? (unsigned int)(OBS_APRENDER_TOF_FRESCO_MS + 1) : (unsigned int)tofEdadMs;
+    obstaculos_aprender_tof(&acumulador_piso, &tof);
+}
+
 static jintArray aprender_piso_terminar_comun(JNIEnv *env, jintArray config, const LecturaTofPiso *tof, int n_salida)
 {
     jint salida[25];
@@ -2702,6 +2723,15 @@ Java_com_fsi_carro_NavegadorNativa_aporteSens(JNIEnv *env, jobject objeto, jint 
     (void)env;
     (void)objeto;
     navegador_aporte_sens_imu(obtener_navegador(), (int)mm, tof_vivo ? 1 : 0, tof_valida ? 1 : 0, (int)angulo_x10, imu_lista ? 1 : 0, (uint32_t)ahora_ms);
+}
+
+/* Informa el bit 16 de SENS (giro_ocupado: el firmware sigue girando o asentando). */
+JNIEXPORT void JNICALL
+Java_com_fsi_carro_NavegadorNativa_ponerGiroFwOcupado(JNIEnv *env, jobject objeto, jboolean ocupado, jlong ahora_ms)
+{
+    (void)env;
+    (void)objeto;
+    navegador_poner_giro_fw_ocupado(obtener_navegador(), ocupado ? 1 : 0, (uint32_t)ahora_ms);
 }
 
 /* J12: 1 (una sola vez) si el navegador pide que se mande IMU? (se perdió la respuesta de un giro por ángulo). */

@@ -100,6 +100,7 @@ object NavegadorNativa {
     const val GIRO_TIMEOUT = 1
     const val GIRO_ERROR_CON_DATOS = 2
     const val GIRO_ERROR_SIN_DATOS = 3
+    const val GIRO_ERROR_OCUPADO = 4
 
     /** Enciende (1) o apaga (0) los giros por ángulo (giroscopio) para las rutas que se carguen después. Apagado = giros por tiempo como siempre. */
     external fun ponerGiroscopio(activo: Int): Int
@@ -126,6 +127,9 @@ object NavegadorNativa {
 
     /** SENS: láser y ángulo (+ izquierda). imuLista excluye IMU caída o calibrando de la pose. */
     external fun aporteSens(mm: Int, tofVivo: Boolean, tofValida: Boolean, anguloX10: Int, ahoraMs: Long, imuLista: Boolean)
+
+    /** Bit 16 de SENS: 1 mientras el firmware gira o termina de asentarse (evita GIRO_ERROR:ocupado al rearmar GIRAR:). */
+    external fun ponerGiroFwOcupado(ocupado: Boolean, ahoraMs: Long)
 
     /** 1 (una sola vez) si el navegador pide que se mande IMU?: se perdió la respuesta de un giro por ángulo y hay que saber cuánto giró antes de repetirlo. */
     external fun tomarConsultaImu(): Int
