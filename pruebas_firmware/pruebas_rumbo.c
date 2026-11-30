@@ -443,6 +443,19 @@ static void parte_integrada(void)
     orden("RUMBO:");
     avanzar_ms(5);
     caso("RUMBO mal escrito no mueve los motores ni cambia el estado", pwm_es(0, 0, 0, 0) && !carro_avanzando());
+
+    /* TOPE_AUTO con RUMBO:ON acota los dos motores al tope en crucero. */
+    arrancar(1.15);
+    orden("RUMBO:ON");
+    orden("TOPE_AUTO:160");
+    avanzar_ms(2);
+    carro_recibir_comando("FORWARD");
+    avanzar_con_latido(400);
+    caso("RUMBO:ON con TOPE_AUTO:160 no pasa de 160 en ningun motor tras arranque",
+         pwm[PIN_MOTOR_IZQ_B] <= 160 && pwm[PIN_MOTOR_DER_A] <= 160 && pwm[PIN_MOTOR_IZQ_B] > 0 && pwm[PIN_MOTOR_DER_A] > 0);
+    carro_recibir_comando("STOP");
+    orden("TOPE_AUTO:0");
+    avanzar_ms(50);
 }
 
 /* ── Parte 3: filtro giro_largo por grado (giro.c) ─────────────────────── */

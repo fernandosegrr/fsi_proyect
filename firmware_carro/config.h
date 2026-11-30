@@ -126,6 +126,8 @@
 #define PERFIL_AUTO_BALANCE_DEFECTO    986   /* 210 * 252 / 255 (mismo cociente izquierdo/derecho que el validado a 255) */
 #define PERFIL_AUTO_VELOCIDAD_IZQ      ((PERFIL_AUTO_VELOCIDAD_DER * PERFIL_AUTO_BALANCE_DEFECTO + 500) / 1000)   /* 207 */
 #define PERFIL_AUTO_ARRANQUE_PLENO_MS  250u
+#define TOPE_AUTO_MIN_PWM              80
+#define TOPE_AUTO_MAX_PWM              PERFIL_AUTO_VELOCIDAD_DER
 
 /* ARRANQUE ESCALONADO (opcional, apagado por defecto = 0): si es mayor que 0, al arrancar avanzando o retrocediendo primero entra el motor IZQUIERDO y el DERECHO entra esta cantidad de
  * ms después, para repartir el pico de corriente del arranque (los dos motores a plena potencia a la vez piden mucha corriente de golpe). Un valor típico sería 30 a 60 ms. Los pivotes no

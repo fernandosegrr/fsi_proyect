@@ -1955,6 +1955,26 @@ static void prueba_diagnostico_30nov_fw(void)
     /* 3. Limites de seguridad inviolables intactos. */
     caso("30-nov seguridad inviolable: TOF_PARO=150, TOF_BLOQUEO=180, perdidas=1, watchdog=1000 ms",
          TOF_PARO_MM == 150 && TOF_BLOQUEO_MM == 180 && TOF_PERDIDAS_TOLERADAS == 1 && TIEMPO_WATCHDOG_MS == 1000u);
+
+    /* 4. Con TOPE_AUTO activo: GIRAR conserva 255, TOF_PARO (150 mm) sigue frenando y NO borra TOPE_AUTO. */
+    arrancar(10.0, 3);
+    n_msg = 0;
+    orden("TOPE_AUTO:160");
+    orden("FORWARD");
+    avanzar_ms(300);
+    caso("TOPE_AUTO:160 en marcha aplica 158/160", pines_son(0, 158, 160, 0));
+    falso_tof_mm = 140;
+    avanzar_ms(120);
+    caso("TOF_PARO (150 mm) frena con TOPE_AUTO:160 activo y conserva el tope para el siguiente avance",
+         motores_parados() && ultimo_mensaje("TOF_PARO:140") != NULL && carro_tope_avance_auto() == 160);
+    falso_tof_mm = 850;
+    avanzar_ms(120);
+    orden("GIRAR:90");
+    avanzar_ms(20);
+    caso("GIRAR:90 conserva VELOCIDAD_GIRO=255 pese a TOPE_AUTO:160", pines_son(0, 0, 255, 0));
+    orden("STOP");
+    orden("TOPE_AUTO:0");
+    avanzar_ms(50);
 }
 
 int main(void)

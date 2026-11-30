@@ -74,6 +74,9 @@ int carro_perfil(void);
 /* El balance (factor del lado izquierdo, en milésimas) de ese perfil. Ver config.h y "Mensajes de balance" arriba de carro_respuesta. */
 int carro_balance(int perfil);
 
+/* Tope opcional para avance recto (FORWARD) en PERFIL_AUTO (0 = sin tope adicional, 80..210). */
+int carro_tope_avance_auto(void);
+
 /* Vuelve al perfil AUTO (el más seguro). El .ino lo llama junto con carro_detener() al conectarse y desconectarse un cliente WebSocket;
  * carro_iniciar() y el watchdog también lo hacen. STOP y EBRAKE NO cambian el perfil. */
 void carro_poner_perfil_auto(void);

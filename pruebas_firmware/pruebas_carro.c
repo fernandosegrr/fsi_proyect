@@ -574,6 +574,92 @@ static void prueba_balance(void)
     caso("el watchdog, carro_detener y carro_poner_perfil_auto no cambian el balance", carro_balance(PERFIL_AUTO) == 900);
 }
 
+static void prueba_tope_avance_auto(void)
+{
+    reiniciar_mundo(0);
+    caso("tope avance AUTO por defecto es 0 (usa 207/210)", carro_tope_avance_auto() == 0);
+    caso("TOPE_AUTO? por defecto contesta TOPE_AUTO:0", es_respuesta("TOPE_AUTO?", "TOPE_AUTO:0"));
+    caso("TOPE_AUTO:160 contesta ACK_TOPE_AUTO:160", es_respuesta("TOPE_AUTO:160", "ACK_TOPE_AUTO:160"));
+    caso("TOPE_AUTO:0 y TOPE_AUTO:OFF contestan ACK_TOPE_AUTO:0", es_respuesta("TOPE_AUTO:0", "ACK_TOPE_AUTO:0") && es_respuesta("TOPE_AUTO:OFF", "ACK_TOPE_AUTO:0"));
+    caso("TOPE_AUTO fuera de rango o mal escrito contesta NAK_TOPE_AUTO",
+         es_respuesta("TOPE_AUTO:79", "NAK_TOPE_AUTO") && es_respuesta("TOPE_AUTO:211", "NAK_TOPE_AUTO") &&
+         es_respuesta("TOPE_AUTO:0160", "NAK_TOPE_AUTO") && es_respuesta("TOPE_AUTO:abc", "NAK_TOPE_AUTO") &&
+         es_respuesta("TOPE_AUTO:", "NAK_TOPE_AUTO"));
+
+    /* Aplica SOLO a FORWARD en PERFIL_AUTO despues de ARRANQUE_PLENO_MS. */
+    carro_recibir_comando("TOPE_AUTO:160");
+    caso("TOPE_AUTO:160 queda activo y TOPE_AUTO? lo informa", carro_tope_avance_auto() == 160 && es_respuesta("TOPE_AUTO?", "TOPE_AUTO:160"));
+    carro_recibir_comando("FORWARD");
+    caso("FORWARD con TOPE_AUTO:160 arranca a 255", pines_son(0, 255, 255, 0));
+    reloj_ms = PERFIL_AUTO_ARRANQUE_PLENO_MS;
+    vuelta_loop();
+    caso("... y en crucero baja a 158/160 (986*160/1000=158)", pines_son(0, 158, 160, 0));
+
+    /* Con BAL_AUTO:900 + TOPE_AUTO:160 -> 144/160. */
+    carro_recibir_comando("STOP");
+    carro_recibir_comando("BAL_AUTO:900");
+    carro_recibir_comando("FORWARD");
+    reloj_ms += PERFIL_AUTO_ARRANQUE_PLENO_MS;
+    vuelta_loop();
+    caso("BAL_AUTO:900 + TOPE_AUTO:160 da 144/160", pines_son(0, 144, 160, 0));
+
+    /* REVERSE, LEFT y RIGHT NO cambian con TOPE_AUTO. */
+    carro_recibir_comando("REVERSE");
+    reloj_ms += PERFIL_AUTO_ARRANQUE_PLENO_MS;
+    vuelta_loop();
+    caso("REVERSE en AUTO mantiene 189/210 pese a TOPE_AUTO:160", pines_son(189, 0, 0, 210));
+    carro_recibir_comando("LEFT");
+    caso("LEFT mantiene VELOCIDAD_GIRO=255", pines_son(0, 0, 255, 0));
+    carro_recibir_comando("RIGHT");
+    caso("RIGHT mantiene VELOCIDAD_GIRO=255", pines_son(0, 255, 0, 0));
+
+    /* Valores invalidos en movimiento no frenan ni cambian TOPE_AUTO. */
+    carro_recibir_comando("FORWARD");
+    reloj_ms += PERFIL_AUTO_ARRANQUE_PLENO_MS;
+    vuelta_loop();
+    {
+        int antes = escrituras_pwm;
+        carro_recibir_comando("TOPE_AUTO:79");
+        carro_recibir_comando("TOPE_AUTO:211");
+        carro_recibir_comando("TOPE_AUTO:abc");
+        caso("TOPE_AUTO invalido no toca motores ni cambia el tope", escrituras_pwm == antes && carro_tope_avance_auto() == 160 && pines_son(0, 144, 160, 0));
+    }
+
+    /* Cambiar TOPE_AUTO en movimiento frena primero; quitarlo restaura 189/210. */
+    carro_recibir_comando("TOPE_AUTO:140");
+    caso("cambiar TOPE_AUTO en marcha detiene primero", pines_son(0, 0, 0, 0) && carro_tope_avance_auto() == 140);
+    carro_recibir_comando("FORWARD");
+    reloj_ms += PERFIL_AUTO_ARRANQUE_PLENO_MS;
+    vuelta_loop();
+    caso("... y al avanzar usa el nuevo tope (126/140)", pines_son(0, 126, 140, 0));
+    carro_recibir_comando("TOPE_AUTO:0");
+    carro_recibir_comando("FORWARD");
+    reloj_ms += PERFIL_AUTO_ARRANQUE_PLENO_MS;
+    vuelta_loop();
+    caso("TOPE_AUTO:0 restaura 189/210 en AUTO", pines_son(0, 189, 210, 0) && carro_tope_avance_auto() == 0);
+
+    /* MODO_MANUAL limpia TOPE_AUTO y mantiene 252/255. */
+    carro_recibir_comando("TOPE_AUTO:160");
+    carro_recibir_comando("MODO_MANUAL");
+    caso("MODO_MANUAL limpia tope_avance_auto a 0", carro_perfil() == PERFIL_MANUAL && carro_tope_avance_auto() == 0);
+    carro_recibir_comando("FORWARD");
+    reloj_ms += PERFIL_MANUAL_ARRANQUE_PLENO_MS;
+    vuelta_loop();
+    caso("MANUAL sigue en 252/255", pines_son(0, 252, 255, 0));
+
+    /* Watchdog y conexion/desconexion limpian tope_avance_auto. */
+    carro_recibir_comando("MODO_AUTO");
+    carro_recibir_comando("TOPE_AUTO:160");
+    carro_recibir_comando("FORWARD");
+    reloj_ms += 1001u;
+    vuelta_loop();
+    caso("watchdog frena y limpia TOPE_AUTO a 0", pines_son(0, 0, 0, 0) && carro_tope_avance_auto() == 0);
+    carro_recibir_comando("TOPE_AUTO:160");
+    carro_conectar_cliente(1u);
+    vuelta_loop();
+    caso("conectar cliente limpia TOPE_AUTO a 0", carro_tope_avance_auto() == 0);
+}
+
 static void prueba_desconocido(void)
 {
     /* SEG=2 (autónomo v2): un texto desconocido no mueve motores, NO renueva el watchdog y NO queda como comando actual. (El original, y este firmware hasta v1.1,
@@ -1271,6 +1357,7 @@ int pruebas_normales(void)
     prueba_arranque_pleno();
     prueba_perfiles();
     prueba_balance();
+    prueba_tope_avance_auto();
     prueba_desconocido();
     prueba_keepalive();
     prueba_desbordamiento();

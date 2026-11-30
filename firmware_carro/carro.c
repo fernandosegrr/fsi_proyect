@@ -43,7 +43,9 @@ static int      perfil_actual       = PERFIL_AUTO;   /* PERFIL_MANUAL o PERFIL_A
 static int      escalon_modo        = 0;   /* arranque escalonado: 1 = avanzando y 2 = retrocediendo con el 2.º motor todavía sin arrancar; 0 = no */
 static uint32_t escalon_hasta_ms    = 0;   /* hora en que arranca el 2.º motor */
 static volatile int      balance_mil[2]      = { PERFIL_MANUAL_BALANCE_DEFECTO, PERFIL_AUTO_BALANCE_DEFECTO };   /* factor del lado izquierdo de cada perfil, en milésimas (índice = perfil) */
+static volatile int      tope_avance_auto    = 0;   /* tope opcional (80..210) solo para FORWARD en PERFIL_AUTO; 0 = usa el del perfil */
 static char              respuesta_balance[LARGO_MAX_COMANDO];   /* el texto de la respuesta a un mensaje de balance */
+static char              respuesta_tope[LARGO_MAX_COMANDO];      /* el texto de la respuesta a TOPE_AUTO */
 static char              cola_comandos[COLA_COMANDOS_MAX][LARGO_MAX_COMANDO];
 static volatile int      cola_inicio         = 0;
 static volatile int      cola_fin            = 0;
@@ -99,6 +101,20 @@ static const PerfilVelocidad PERFILES[2] = {
 static int velocidad_izquierda(int perfil)
 {
     return (PERFILES[perfil].velocidad_der * balance_mil[perfil] + 500) / 1000;
+}
+
+/* Tope de potencia derecha para FORWARD en el perfil actual: solo aplica TOPE_AUTO en PERFIL_AUTO; nunca sube de PERFIL_AUTO_VELOCIDAD_DER. */
+static int tope_avance_activo(void)
+{
+    if (perfil_actual == PERFIL_AUTO && tope_avance_auto >= TOPE_AUTO_MIN_PWM && tope_avance_auto <= TOPE_AUTO_MAX_PWM) {
+        return tope_avance_auto;
+    }
+    return PERFILES[perfil_actual].velocidad_der;
+}
+
+static int velocidad_izquierda_avance(void)
+{
+    return (tope_avance_activo() * balance_mil[perfil_actual] + 500) / 1000;
 }
 
 /* ── Motores ───────────────────────────────────────────────────────────── */
@@ -229,17 +245,21 @@ uint32_t carro_desconocidos(void)
 }
 
 static int leer_mensaje_balance(const char *texto, int *perfil, int *valor, int *valido);
+static int leer_mensaje_tope_auto(const char *texto, int *valor, int *valido);
 
 /* SEG=2: ¿este texto es una orden que el carro entiende y que debe mantenerlo en marcha? Los movimientos, STOP/EBRAKE, los cambios de perfil, los mensajes de balance
- * (como hasta ahora) y GIRAR. Un texto DESCONOCIDO (un comando de una app más nueva, basura, una cadena vacía) no: antes renovaba el reloj del watchdog y además
- * quedaba como «comando actual», con lo que el carro seguía avanzando sin latido, el freno láser dejaba de verlo «avanzando» y el control de rumbo se soltaba. */
+ * (como hasta ahora), TOPE_AUTO y GIRAR. Un texto DESCONOCIDO no renueva el reloj ni queda como comando actual. */
 static int renueva_watchdog(const char *texto)
 {
     int perfil_balance, valor_balance, balance_valido;
+    int valor_tope, tope_valido;
 
     if (strcmp(texto, "FORWARD") == 0 || strcmp(texto, "REVERSE") == 0 || strcmp(texto, "LEFT") == 0 || strcmp(texto, "RIGHT") == 0 ||
         strcmp(texto, "STOP") == 0 || strcmp(texto, "EBRAKE") == 0 || strcmp(texto, "MODO_MANUAL") == 0 || strcmp(texto, "MODO_AUTO") == 0 ||
-        strcmp(texto, "BAL?") == 0 || strncmp(texto, "GIRAR:", 6) == 0) {
+        strcmp(texto, "BAL?") == 0 || strcmp(texto, "TOPE_AUTO?") == 0 || strncmp(texto, "GIRAR:", 6) == 0) {
+        return 1;
+    }
+    if (leer_mensaje_tope_auto(texto, &valor_tope, &tope_valido) && tope_valido) {
         return 1;
     }
     return leer_mensaje_balance(texto, &perfil_balance, &valor_balance, &balance_valido);
@@ -289,6 +309,9 @@ static void cambiar_perfil(int nuevo)
         carro_detener();
     }
     perfil_actual = nuevo;
+    if (nuevo == PERFIL_MANUAL) {
+        tope_avance_auto = 0;   /* el tope autonomo nunca contamina MANUAL */
+    }
     hw_registrar(nuevo == PERFIL_MANUAL ? "Perfil: MANUAL (velocidad maxima)" : "Perfil: AUTO (velocidad limitada)");
 }
 
@@ -324,6 +347,35 @@ int carro_balance(int perfil)
     return (perfil == PERFIL_MANUAL || perfil == PERFIL_AUTO) ? balance_mil[perfil] : 0;
 }
 
+static int leer_mensaje_tope_auto(const char *texto, int *valor, int *valido)
+{
+    const char *numero;
+    int cifras = 0, acumulado = 0;
+
+    if (strncmp(texto, "TOPE_AUTO:", 10) != 0) {
+        return 0;
+    }
+    numero = texto + 10;
+    if (strcmp(numero, "0") == 0 || strcmp(numero, "OFF") == 0) {
+        *valor = 0;
+        *valido = 1;
+        return 1;
+    }
+    while (numero[cifras] >= '0' && numero[cifras] <= '9' && cifras < 4) {
+        acumulado = acumulado * 10 + (numero[cifras] - '0');
+        cifras++;
+    }
+    *valor = acumulado;
+    *valido = (numero[cifras] == '\0') && numero[0] != '0' && (cifras == 2 || cifras == 3) &&
+              acumulado >= TOPE_AUTO_MIN_PWM && acumulado <= TOPE_AUTO_MAX_PWM;
+    return 1;
+}
+
+int carro_tope_avance_auto(void)
+{
+    return tope_avance_auto;
+}
+
 /* ── Rumbo al avanzar (J16, rumbo.h) ───────────────────────────────────── */
 
 /* 1 si el texto es RUMBO:... o RUMBO? (válido o no: un RUMBO mal escrito tampoco es un movimiento). */
@@ -332,11 +384,11 @@ static int es_mensaje_rumbo(const char *texto)
     return strncmp(texto, "RUMBO:", 6) == 0 || strcmp(texto, "RUMBO?") == 0;
 }
 
-/* Las potencias de avanzar sin corrección en este momento: plena potencia durante el arranque; después, el tope del perfil y su balance. */
+/* Las potencias de avanzar sin corrección en este momento: plena potencia durante el arranque; después, el tope del perfil (o TOPE_AUTO en AUTO) y su balance. */
 static void potencias_de_avance(int *izq, int *der)
 {
-    *izq = (pleno_modo != 0) ? VELOCIDAD : velocidad_izquierda(perfil_actual);
-    *der = (pleno_modo != 0) ? VELOCIDAD : PERFILES[perfil_actual].velocidad_der;
+    *izq = (pleno_modo != 0) ? VELOCIDAD : velocidad_izquierda_avance();
+    *der = (pleno_modo != 0) ? VELOCIDAD : tope_avance_activo();
 }
 
 static void atender_rumbo(const char *texto)
@@ -377,7 +429,7 @@ static void corregir_rumbo(uint32_t ahora)
             rumbo_muestra = imu_muestras();
             rumbo_corregir(&rumbo, imu_angulo_x10(), ahora);
         }
-        rumbo_repartir(rumbo.corr_mil, base_izq, base_der, VELOCIDAD, &izq, &der);
+        rumbo_repartir(rumbo.corr_mil, base_izq, base_der, (pleno_modo == 0 && perfil_actual == PERFIL_AUTO && tope_avance_auto > 0) ? tope_avance_activo() : VELOCIDAD, &izq, &der);
     }
     if (pwm_actual[0] != 0 || pwm_actual[1] != izq || pwm_actual[2] != der || pwm_actual[3] != 0) {
         poner_motores(0, izq, der, 0);
@@ -389,13 +441,15 @@ static void corregir_rumbo(uint32_t ahora)
 static void ejecutar_comando(const char *texto)
 {
     int perfil_balance, valor_balance, balance_valido;
+    int valor_tope, tope_valido;
 
     if (strcmp(texto, "__STOP_AUTO") == 0) {
         carro_detener();
         carro_poner_perfil_auto();
-        if (rumbo_apagar_al_conectar) {   /* J16: solo el de una conexión o desconexión; el del láser (TOF_PARO) no apaga RUMBO */
+        if (rumbo_apagar_al_conectar) {   /* J16: solo el de una conexión o desconexión; el del láser (TOF_PARO) no apaga RUMBO ni TOPE_AUTO */
             rumbo_apagar_al_conectar = 0;
             rumbo.encendido = 0;
+            tope_avance_auto = 0;
         }
         return;
     }
@@ -406,6 +460,19 @@ static void ejecutar_comando(const char *texto)
     }
     if (strcmp(texto, "MODO_AUTO") == 0) {
         cambiar_perfil(PERFIL_AUTO);
+        return;
+    }
+    if (leer_mensaje_tope_auto(texto, &valor_tope, &tope_valido)) {
+        if (tope_valido && valor_tope != tope_avance_auto) {
+            if (motores_en_marcha) {
+                carro_detener();
+            }
+            tope_avance_auto = valor_tope;
+            hw_registrar(valor_tope > 0 ? "Tope de avance AUTO activado" : "Tope de avance AUTO quitado");
+        }
+        return;
+    }
+    if (strcmp(texto, "TOPE_AUTO?") == 0) {
         return;
     }
     /* Los mensajes de balance tampoco son un movimiento: se aplican al siguiente arranque y no se guardan como comando actual. */
@@ -495,6 +562,7 @@ void carro_iniciar(void)
     n_desconocidos = 0;
     balance_mil[PERFIL_MANUAL] = PERFIL_MANUAL_BALANCE_DEFECTO;   /* el balance guardado en la memoria no volátil, si es válido; si no, el de siempre */
     balance_mil[PERFIL_AUTO] = PERFIL_AUTO_BALANCE_DEFECTO;
+    tope_avance_auto = 0;
     for (int p = 0; p < 2; p++) {
         int guardado = hw_balance_leer(p);
 
@@ -697,6 +765,21 @@ const char *carro_respuesta(const char *texto)
         snprintf(respuesta_balance, sizeof respuesta_balance, "BAL:%d:%d", balance_mil[PERFIL_AUTO], balance_mil[PERFIL_MANUAL]);
         return respuesta_balance;
     }
+    {
+        int valor_tope, valido_tope;
+
+        if (leer_mensaje_tope_auto(texto, &valor_tope, &valido_tope)) {
+            if (!valido_tope) {
+                return "NAK_TOPE_AUTO";
+            }
+            snprintf(respuesta_tope, sizeof respuesta_tope, "ACK_TOPE_AUTO:%d", valor_tope);
+            return respuesta_tope;
+        }
+    }
+    if (strcmp(texto, "TOPE_AUTO?") == 0) {
+        snprintf(respuesta_tope, sizeof respuesta_tope, "TOPE_AUTO:%d", tope_avance_auto);
+        return respuesta_tope;
+    }
     /* J16: la respuesta dice el estado que quedará al ejecutarse el mensaje (se encola antes de contestar). RUMBO:<n> no se contesta. */
     if (strcmp(texto, "RUMBO:ON") == 0) {
         return "ACK_RUMBO:1";
@@ -752,8 +835,8 @@ void carro_vigilar_comunicacion(void)
 
     /* Arranque escalonado: ya pasó el tiempo del primer motor, entra el segundo (a plena potencia si todavía dura el arranque a plena potencia; si no, con el ajuste por lado). */
     if (escalon_modo != 0 && (int32_t)(ahora - escalon_hasta_ms) >= 0) {
-        int izq = (pleno_modo != 0) ? VELOCIDAD : velocidad_izquierda(perfil_actual);
-        int der = (pleno_modo != 0) ? VELOCIDAD : PERFILES[perfil_actual].velocidad_der;
+        int izq = (pleno_modo != 0) ? VELOCIDAD : ((escalon_modo == 1) ? velocidad_izquierda_avance() : velocidad_izquierda(perfil_actual));
+        int der = (pleno_modo != 0) ? VELOCIDAD : ((escalon_modo == 1) ? tope_avance_activo() : PERFILES[perfil_actual].velocidad_der);
 
         if (escalon_modo == 1) {
             poner_motores(0, izq, der, 0);
@@ -768,7 +851,7 @@ void carro_vigilar_comunicacion(void)
         if (pleno_modo == 1 && rumbo.en_marcha && escalon_modo == 0) {
             pleno_modo = 0;   /* J16: las potencias de después del arranque (con la corrección) las pone corregir_rumbo, abajo */
         } else if (pleno_modo == 1) {
-            poner_motores(0, velocidad_izquierda(perfil_actual), PERFILES[perfil_actual].velocidad_der, 0);
+            poner_motores(0, velocidad_izquierda_avance(), tope_avance_activo(), 0);
         } else {
             poner_motores(velocidad_izquierda(perfil_actual), 0, 0, PERFILES[perfil_actual].velocidad_der);
         }
@@ -785,6 +868,7 @@ void carro_vigilar_comunicacion(void)
         escalon_modo = 0;
         guardar_comando_actual("STOP");
         perfil_actual = PERFIL_AUTO;   /* tras perder la señal vuelve al perfil seguro; la app lo repone con MODO_MANUAL */
+        tope_avance_auto = 0;
         frenos_watchdog++;
         hw_registrar("Watchdog: Freno activado.");
     }
