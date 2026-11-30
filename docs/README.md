@@ -1,4 +1,6 @@
-# Centro de Documentación Técnica — Proyecto Carro FSI (v1.2.5 — autónomo v3 con correcciones del 26-nov; validación física parcial; arranque con sombras por láser (probado en el carro, 3 corridas); demostración con pilas nuevas sin frenado validado a esa velocidad)
+# Centro de Documentación Técnica — Proyecto Carro FSI (v1.2.6 — autónomo v3 con tope de avance autónomo a 170 PWM y frenado compensado (30-nov); validación física parcial; Manual y rutas no cambian de velocidad; base v1.2.5: correcciones del 26-nov y arranque con sombras por láser)
+
+**Novedad v1.2.6 (30-nov-2026):** [ajuste de velocidad del modo autónomo y frenado compensado](ajuste_velocidad_autonomo_20261130.md) (170 PWM, umbrales del láser `240/270 mm`, frenado 5 de 5 con 10–12 cm, 3 corridas de `Recta 200 cm`; incluye lo que NO se midió). El manual en PDF sigue en la versión v1.2.5.
 
 **Nota histórica (11-nov-2026):** [esquive confirmado y resultados](diagnostico_esquive_20261111.md) (basada en v1.1; banquito sin medir en el carro). La versión vigente **v1.2.5** incluye las pruebas físicas del 25–26 nov-2026 (validación física **PARCIAL**; ver [correcciones_fisicas_20261126.md](correcciones_fisicas_20261126.md)), el arreglo de arranque con sombras por láser (`aprenderPiso`, umbral `600 mm`, probado en el carro el 27-nov en 3 corridas de C2 más 2 intentos de C1) y la decisión de exposición **Opción 2** (pilas AA nuevas y calibración nueva a 46–50 cm/s, sin frenado aislado validado a esa velocidad).
 
